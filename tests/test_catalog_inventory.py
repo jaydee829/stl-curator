@@ -130,6 +130,37 @@ def test_scoped_ids_rerun_invariant_and_no_content_reads(tmp_path, monkeypatch):
     assert not list(tmp_path.glob("**/*.md"))
 
 
+def test_store_relative_ids_survive_remount_and_narrower_selections(tmp_path: Path) -> None:
+    first = tmp_path / "disk-a" / "3D Printing"
+    second = tmp_path / "disk-b" / "3D Printing"
+    files = [
+        "Studio/Release/Imp/Supported/Imp_pose_A_part_1.stl",
+        "Studio/Release/Scout/Scout.stl",
+        "Other/Release/Imp/Supported/Imp_pose_A_part_1.stl",
+    ]
+    for store in (first, second):
+        fixture(store, files)
+    broad = build_catalog_inventory(first, ["Studio", "Other"])
+    moved = build_catalog_inventory(second, ["Studio", "Other"])
+    release = build_catalog_inventory(second, ["Studio/Release"])
+    narrow = build_catalog_inventory(second, ["Studio/Release/Imp/Supported"])
+
+    def item_ids(inventory: dict, path: str) -> tuple[str, str, str]:
+        item = next(row for row in inventory["items"] if row["path"] == path)
+        (choice,) = item["choices"]
+        (part,) = choice["parts"]
+        return item["id"], choice["id"], part["id"]
+
+    assert moved["sources"] == broad["sources"]
+    assert broad["sets"][0]["id"] == moved["sets"][0]["id"] == release["sets"][0]["id"]
+    item_path = "Studio/Release/Imp"
+    expected = item_ids(broad, item_path)
+    for inventory in (moved, release, narrow):
+        assert item_ids(inventory, item_path) == expected
+    assert set(expected).isdisjoint(item_ids(broad, "Other/Release/Imp"))
+    assert len(narrow["items"]) == 1
+
+
 def test_links_are_skipped_and_linked_source_roots_rejected(tmp_path):
     fixture(tmp_path, ["Source/Imp/Imp.stl", "Hidden/Troll/Troll.stl"])
     try:
@@ -141,6 +172,36 @@ def test_links_are_skipped_and_linked_source_roots_rejected(tmp_path):
     assert any(r["reason"] == "linked_path" for r in result["review"])
     with pytest.raises(ValueError, match="link"):
         build_catalog_inventory(tmp_path, ["Source/jump/Troll"])
+
+
+def test_sibling_variant_scopes_make_one_item_without_scanning_other_siblings(
+    tmp_path: Path,
+) -> None:
+    fixture(
+        tmp_path,
+        [
+            "Studio/Scout/Supported/Scout.stl",
+            "Studio/Scout/Unsupported/Scout.stl",
+            "Studio/Scout/Unselected/Trap.stl",
+        ],
+    )
+    selection = ["Studio/Scout/Supported", "Studio/Scout/Unsupported"]
+    result = build_catalog_inventory(tmp_path, selection)
+    (item,) = result["items"]
+    (choice,) = item["choices"]
+    (part,) = choice["parts"]
+    assert {f["support"] for f in part["files"]} == {"supported", "unsupported"}
+    assert result["sources"][0]["scan_folders"] == selection
+    assert choice["part_count"] == 1
+    assert result["review"] == []
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows resolves selectors case-insensitively")
+def test_selector_casing_keeps_stored_path_and_identity(tmp_path: Path) -> None:
+    fixture(tmp_path, ["Studio/Scout/Scout.stl"])
+    assert build_catalog_inventory(tmp_path, ["studio/scout"]) == build_catalog_inventory(
+        tmp_path, ["Studio/Scout"]
+    )
 
 
 @pytest.mark.parametrize("roots", [[], ["."], ["../source"], ["One", "One/Sub"]])

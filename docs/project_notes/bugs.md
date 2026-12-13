@@ -12,6 +12,14 @@ This file tracks project bugs, their root causes, solutions, and prevention stra
 
 ## Log
 
+### 2026-12-13 - Portable catalog IDs and interrupted note creation
+- The bounded catalog used the selected absolute directory to seed IDs. Changing the mount
+  or selecting a parent could disconnect an edited note from the index. ADR-003 defines
+  portable IDs and records each selected scope in the inventory.
+- An interruption between initial note and manifest writes could strand a generated note.
+  The writer now establishes the ownership manifest first. Synthetic tests cover retry
+  and preservation of an unrelated note. [PR #5](https://github.com/jaydee829/stl-curator/pull/5)
+
 <!--
 Add new entries below in reverse-chronological order (newest first).
 

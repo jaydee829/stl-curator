@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 from typer.testing import CliRunner
@@ -75,6 +76,88 @@ def test_catalog_generates_separate_readable_note_and_manifest(tmp_path: Path) -
     assert "fixture: no mesh reader" not in body
     assert CliRunner().invoke(app, args).exit_code == 0
     assert list((output / "catalog" / "items").glob("*.md")) == notes
+
+
+def test_catalog_reuses_edited_note_after_widening_and_remount(tmp_path: Path) -> None:
+    import shutil
+
+    store = tmp_path / "first" / "3D Printing"
+    item = store / "Studio/Release/Scout"
+    item.mkdir(parents=True)
+    (item / "Scout.stl").write_bytes(b"model")
+    output = tmp_path / "vault"
+
+    def scan(root: Path, scope: str, logical_store: str, destination: Path) -> Path:
+        result = CliRunner().invoke(
+            app,
+            [
+                "catalog",
+                "--store-root",
+                str(root),
+                "--source",
+                scope,
+                "--store-id",
+                logical_store,
+                "--vault",
+                str(destination),
+            ],
+        )
+        assert result.exit_code == 0, result.output
+        catalog = destination / "catalog"
+        inventory = json.loads((catalog / "inventory.json").read_bytes())
+        assert inventory["store_id"] == logical_store
+        (row,) = inventory["items"]
+        filename = f"items/{row['id']}.md"
+        assert filename in (catalog / "Index.md").read_text(encoding="utf-8")
+        return catalog / filename
+
+    note = scan(store, "Studio/Release", "printing", output)
+    with note.open("a", encoding="utf-8") as stream:
+        stream.write("\nMy hand edit.\n")
+    moved = tmp_path / "second" / "3D Printing"
+    shutil.copytree(store, moved)
+    assert scan(moved, "Studio", "printing", output) == note
+    assert list(note.parent.glob("*.md")) == [note]
+    assert "My hand edit." in note.read_text(encoding="utf-8")
+    assert scan(moved, "Studio", "other-store", tmp_path / "other-vault").name != note.name
+    captured = {p: p.read_bytes() for p in output.rglob("*") if p.is_file()}
+    wrong_store = CliRunner().invoke(
+        app,
+        [
+            "catalog",
+            "--store-root",
+            str(moved),
+            "--source",
+            "Studio",
+            "--store-id",
+            "accidental-typo",
+            "--vault",
+            str(output),
+        ],
+    )
+    assert wrong_store.exit_code != 0
+    assert captured == {p: p.read_bytes() for p in output.rglob("*") if p.is_file()}
+    reused = CliRunner().invoke(
+        app, ["catalog", "--store-root", str(moved), "--source", "Studio", "--vault", str(output)]
+    )
+    assert reused.exit_code == 0, reused.output
+    assert captured == {p: p.read_bytes() for p in output.rglob("*") if p.is_file()}
+
+
+def test_earlier_pilot_inventory_requires_explicit_migration(tmp_path: Path) -> None:
+    store, output = _fixture(tmp_path)
+    catalog = output / "catalog"
+    catalog.mkdir(parents=True)
+    old = b'{"schema_version":1,"sources":[],"items":[],"sets":[],"review":[]}'
+    (catalog / "inventory.json").write_bytes(old)
+    result = CliRunner().invoke(
+        app,
+        ["catalog", "--store-root", str(store), "--source", "Market Chair", "--vault", str(output)],
+    )
+    assert result.exit_code != 0
+    assert "fresh vault" in result.output
+    assert (catalog / "inventory.json").read_bytes() == old
+    assert not (catalog / "items").exists()
 
 
 def test_catalog_groups_poses_and_embeds_only_their_matched_preview(tmp_path: Path) -> None:

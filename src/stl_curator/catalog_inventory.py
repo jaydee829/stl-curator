@@ -12,6 +12,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+DEFAULT_STORE_ID = "3d-printing"
+INVENTORY_VERSION = 2
+
 _MESHES = {"stl", "obj", "3mf"}
 _PROJECTS = {"lys", "chitubox", "ctb"}
 _IMAGES = {"png", "jpg", "jpeg", "webp", "bmp", "gif", "avif"}
@@ -65,9 +68,9 @@ def _key(tokens: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(token.casefold() for token in tokens)
 
 
-def _parse(tokens: tuple[str, ...], anchor: tuple[str, ...] = ()) -> _Name:
+def _parse(raw_tokens: tuple[str, ...], anchor: tuple[str, ...] = ()) -> _Name:
     """Interpret explicit token boundaries only; discard no free-form suffix."""
-    tokens = list(tokens)
+    tokens = list(raw_tokens)
     support = "unknown"
     for marker, value in _SUPPORT.items():
         for i in range(len(tokens) - len(marker) + 1):
@@ -132,7 +135,9 @@ def _parse(tokens: tuple[str, ...], anchor: tuple[str, ...] = ()) -> _Name:
             i += 1
         else:
             return _Name((), conflict=True)
-    return _Name(base, support=support, **details)
+    return _Name(
+        base, details.get("pose", ""), details.get("build", ""), details.get("part", ""), support
+    )
 
 
 def _native(path: Path) -> str:
@@ -245,7 +250,8 @@ def _validated_bounds(
             if not stat.S_ISDIR(info.st_mode):
                 raise ValueError(f"not a directory: {directory}")
             checked.add(directory)
-        requested.add(root)
+        # After rejecting aliases, recover the filesystem's actual spelling on Windows.
+        requested.add(root.resolve(strict=True))
     if not requested:
         raise ValueError("at least one bounded source root is required")
     if any(parent in requested for root in requested for parent in root.parents):
@@ -253,10 +259,11 @@ def _validated_bounds(
     return store, sorted(requested, key=lambda root: root.relative_to(store).as_posix())
 
 
-def _layout(path: Path, root: Path) -> tuple[Path, _Name]:
-    directory = path.parent
-    inherited = defaultdict(set)
-    while directory != root:
+def _directory_layout(directory: Path) -> tuple[Path, dict[str, set[str]]]:
+    inherited: dict[str, set[str]] = defaultdict(set)
+    # Interpret the selected file's lexical ancestors without scanning siblings.
+    # Selecting a support/pose subfolder must preserve its enclosing item.
+    while len(directory.parts) > 1:
         tokens = _tokens(directory.name)
         parsed = _parse(tokens)
         recognized = (
@@ -272,6 +279,11 @@ def _layout(path: Path, root: Path) -> tuple[Path, _Name]:
             if value and value != "unknown":
                 inherited[category].add(value)
         directory = directory.parent
+    return directory, inherited
+
+
+def _layout(path: Path) -> tuple[Path, _Name]:
+    directory, inherited = _directory_layout(path.parent)
     anchor = _tokens(directory.name)
     name = _parse(_tokens(path.stem), anchor)
     for category in ("pose", "build", "part", "support"):
@@ -282,7 +294,10 @@ def _layout(path: Path, root: Path) -> tuple[Path, _Name]:
         return directory, _Name((), conflict=True)
     return directory, _Name(
         name.base,
-        **{category: next(iter(values)) for category, values in inherited.items() if values},
+        next(iter(inherited["pose"]), ""),
+        next(iter(inherited["build"]), ""),
+        next(iter(inherited["part"]), ""),
+        next(iter(inherited["support"]), "unknown"),
     )
 
 
@@ -290,12 +305,14 @@ def _plain_label(base: tuple[str, ...]) -> bool:
     return bool(base and _key(base)[0] not in _GENERIC and any(not t.isdecimal() for t in base))
 
 
-def _group_meshes(files: list[dict], root: Path, source_id: str) -> tuple[list[dict], list[dict]]:
+def _group_meshes(
+    files: list[dict], root: Path, source_id: str, store_id: str
+) -> tuple[list[dict], list[dict]]:
     layouts = defaultdict(list)
     review = []
     for record in files:
         path = Path(record["path"])
-        directory, name = _layout(path, root)
+        directory, name = _layout(path)
         layouts[directory].append((record, name))
     items = []
     for directory, entries in sorted(layouts.items()):
@@ -361,7 +378,7 @@ def _group_meshes(files: list[dict], root: Path, source_id: str) -> tuple[list[d
             _file, _name, base, anchored = candidates[0]
             path = directory.as_posix()
             label = directory.name if anchored else " ".join(base)
-            item_id = _id("item", source_id, path, " ".join(base_key))
+            item_id = _id("item", store_id, path, " ".join(base_key))
             by_choice = defaultdict(list)
             for record, name, _base, _anchored in candidates:
                 by_choice[(name.pose, name.build)].append((record, name))
@@ -488,7 +505,7 @@ def _group_meshes(files: list[dict], root: Path, source_id: str) -> tuple[list[d
     return sorted(items, key=lambda i: (i["path"], i["title"], i["id"])), review
 
 
-def _sets(items: list[dict], root: Path, source_id: str) -> list[dict]:
+def _sets(items: list[dict], root: Path, source_id: str, store_id: str) -> list[dict]:
     boundaries = defaultdict(list)
     for item in items:
         directory = Path(item["path"])
@@ -500,7 +517,7 @@ def _sets(items: list[dict], root: Path, source_id: str) -> list[dict]:
         if len(members) < 2:
             continue
         path = directory.as_posix()
-        set_id = _id("set", source_id, path)
+        set_id = _id("set", store_id, path)
         for item in members:
             item["set_id"] = set_id
         sets.append(
@@ -517,9 +534,7 @@ def _sets(items: list[dict], root: Path, source_id: str) -> list[dict]:
     return sets
 
 
-def _sidecars(
-    files: list[dict], items: list[dict], sets: list[dict], root: Path, source_id: str
-) -> list[dict]:
+def _sidecars(files: list[dict], items: list[dict], sets: list[dict], source_id: str) -> list[dict]:
     review = []
     by_parent = defaultdict(list)
     for item in items:
@@ -531,7 +546,7 @@ def _sidecars(
         image_words = {token.casefold() for token in stem}
         while stem and stem[-1].casefold() in _PREVIEW:
             stem = stem[:-1]
-        directory, name = _layout(path.with_stem("_".join(stem) or "preview"), root)
+        directory, name = _layout(path.with_stem("_".join(stem) or "preview"))
         local_items = by_parent[directory]
         exact = [item for item in local_items if _key(_tokens(item["title"])) == _key(name.base)]
         item = exact[0] if len(exact) == 1 else None
@@ -575,32 +590,50 @@ def _sidecars(
     return review
 
 
-def build_catalog_inventory(store_root: Path, source_roots: Iterable[Path | str]) -> dict:
+def build_catalog_inventory(
+    store_root: Path, source_roots: Iterable[Path | str], *, store_id: str = DEFAULT_STORE_ID
+) -> dict:
     """Return a JSON-serializable inventory for explicit store-relative or absolute roots.
 
-    IDs are stable for a source path and inferred identity, not across renames or
-    moves. Source stamps are size/mtime only. Never opens file contents, descends
+    IDs use the persistent logical store ID and store-relative identity. A remount
+    or a narrower scan retains IDs for the same inferred entities. Source stamps
+    are size/mtime only. Never opens file contents, descends
     links/reparse points, or modifies the source. Run against a quiescent tree;
     this is not designed to secure a concurrently replaced directory.
     """
+    if not store_id.strip() or store_id != store_id.strip():
+        raise ValueError("store ID must be nonempty and have no surrounding whitespace")
     store, roots = _validated_bounds(store_root, source_roots)
     sources, sets, items, review = [], [], [], []
+    scope_groups: dict[Path, list[Path]] = defaultdict(list)
     for path in roots:
-        relative = path.relative_to(store)
-        source_id = _id("source", os.path.normcase(str(path)))
-        sources.append({"id": source_id, "path": relative.as_posix()})
-        files, scan_review = _scan(store, path, source_id)
+        directory, _ = _directory_layout(path.relative_to(store))
+        scope_groups[directory].append(path)
+    for relative, scopes in sorted(scope_groups.items()):
+        source_id = _id("source", store_id, relative.as_posix())
+        sources.append(
+            {
+                "id": source_id,
+                "path": relative.as_posix(),
+                "scan_folders": [path.relative_to(store).as_posix() for path in scopes],
+            }
+        )
+        files = []
+        for path in scopes:
+            selected, scan_review = _scan(store, path, source_id)
+            files.extend(selected)
+            review.extend(scan_review)
         model_files = [f for f in files if f["kind"] in {"mesh", "slicer_project"}]
         sidecars = [f for f in files if f["kind"] not in {"mesh", "slicer_project"}]
-        local_items, group_review = _group_meshes(model_files, relative, source_id)
-        local_sets = _sets(local_items, relative, source_id)
-        review.extend(scan_review)
+        local_items, group_review = _group_meshes(model_files, relative, source_id, store_id)
+        local_sets = _sets(local_items, relative, source_id, store_id)
         review.extend(group_review)
-        review.extend(_sidecars(sidecars, local_items, local_sets, relative, source_id))
+        review.extend(_sidecars(sidecars, local_items, local_sets, source_id))
         sets.extend(local_sets)
         items.extend(local_items)
     return {
-        "schema_version": 1,
+        "schema_version": INVENTORY_VERSION,
+        "store_id": store_id,
         "sources": sources,
         "sets": sets,
         "items": items,

@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import frontmatter
 import pytest
@@ -11,6 +12,35 @@ from stl_curator.catalog_notes import (
     CatalogSet,
     write_catalog,
 )
+
+
+def test_interrupted_initial_pair_write_can_be_retried(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from stl_curator import catalog_notes
+
+    atomic_write = catalog_notes._atomic_write
+    writes = 0
+
+    def interrupted_write(path: Path, data: bytes) -> None:
+        nonlocal writes
+        writes += 1
+        if writes == 2:
+            raise OSError("interrupted")
+        atomic_write(path, data)
+
+    item = CatalogItem("chair", "Chair", ())
+    with monkeypatch.context() as patch:
+        patch.setattr(catalog_notes, "_atomic_write", interrupted_write)
+        with pytest.raises(OSError, match="interrupted"):
+            write_catalog(tmp_path, items=[item])
+
+    write_catalog(tmp_path, items=[item])
+    assert "# Chair" in (tmp_path / "catalog/items/chair.md").read_text()
+    assert (
+        json.loads((tmp_path / "catalog/manifests/item-chair.json").read_bytes())["id"] == "chair"
+    )
+    assert write_catalog(tmp_path, items=[item]) == []
 
 
 def test_standalone_prop_only_tags_structured_facts(tmp_path):

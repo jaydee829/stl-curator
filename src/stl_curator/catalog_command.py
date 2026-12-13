@@ -10,7 +10,11 @@ from collections.abc import Iterable
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from stl_curator.catalog_inventory import build_catalog_inventory
+from stl_curator.catalog_inventory import (
+    DEFAULT_STORE_ID,
+    INVENTORY_VERSION,
+    build_catalog_inventory,
+)
 from stl_curator.catalog_notes import (
     CatalogBuild,
     CatalogFile,
@@ -165,6 +169,7 @@ def run_catalog(
     preview_cache: Path | None,
     *,
     dry_run: bool,
+    store_id: str | None = None,
 ) -> dict[str, int]:
     """Build the inventory and optional vault without touching the source collection."""
     input_root = store_root.resolve()
@@ -182,7 +187,23 @@ def run_catalog(
     for path in (vault, preview_cache):
         if path is not None:
             _ordinary_chain(path.absolute())
-    inventory = build_catalog_inventory(store_root, folders)
+    inventory_path = vault / "catalog" / "inventory.json"
+    _ordinary_chain(inventory_path.absolute())
+    if inventory_path.exists():
+        prior = json.loads(inventory_path.read_bytes())
+        if not isinstance(prior, dict) or prior.get("schema_version") != INVENTORY_VERSION:
+            raise ValueError(
+                "Catalog identity version differs. Use a fresh vault or migrate the existing catalog."
+            )
+        prior_id = prior.get("store_id")
+        if not isinstance(prior_id, str) or not prior_id or store_id not in (None, prior_id):
+            raise ValueError(
+                "The vault belongs to another or unidentified logical store. Use a fresh vault."
+            )
+        store_id = prior_id
+    inventory = build_catalog_inventory(
+        store_root, folders, store_id=DEFAULT_STORE_ID if store_id is None else store_id
+    )
     summary = {
         "items": len(inventory["items"]),
         "sets": len(inventory["sets"]),
@@ -198,9 +219,7 @@ def run_catalog(
         items=[item for item, _ in records],
         sets=[CatalogSet(s["id"], s["title"]) for s in inventory["sets"]],
     )
-    _write_report(
-        vault / "catalog" / "inventory.json", json.dumps(inventory, indent=2) + "\n", replace=True
-    )
+    _write_report(inventory_path, json.dumps(inventory, indent=2) + "\n", replace=True)
 
     def entry(record: dict, folder: str) -> str:
         title = re.sub(r"([\\`*_{}\[\]()<>#!|])", r"\\\1", " ".join(record["title"].split()))

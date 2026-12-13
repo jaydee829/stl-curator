@@ -356,14 +356,15 @@ def write_catalog(
         }
         if kind == "set":
             detail["item_ids"] = [item.id for item in members[record.id]]
-        outputs = {
-            note: _merge_note(note, previous, detail["generated"], block).encode("utf-8"),
-            manifest: (
-                json.dumps(detail, allow_nan=False, ensure_ascii=False, indent=2, sort_keys=True)
-                + "\n"
-            ).encode("utf-8"),
-        }
-        for path, payload in outputs.items():
+        note_data = _merge_note(note, previous, detail["generated"], block).encode("utf-8")
+        manifest_data = (
+            json.dumps(detail, allow_nan=False, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+        ).encode("utf-8")
+        # A first note needs its ownership record on disk before it becomes visible.
+        outputs = [(note, note_data), (manifest, manifest_data)]
+        if previous is None:
+            outputs.reverse()
+        for path, payload in outputs:
             if not path.exists() or path.read_bytes() != payload:
                 changes[path] = payload
 

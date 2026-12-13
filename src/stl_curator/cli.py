@@ -53,12 +53,22 @@ def catalog(
         Path | None, typer.Option("--preview-cache", help="Optional external thumbnail cache")
     ] = None,
     dry_run: bool = typer.Option(False, "--dry-run", help="Report without writing files"),
+    store_id: Annotated[
+        str | None,
+        typer.Option(
+            "--store-id",
+            envvar="STL_CURATOR_STORE_ID",
+            help="Persistent logical store name (new vault default: 3d-printing)",
+        ),
+    ] = None,
 ) -> None:
     """Catalog only explicitly selected folders; don't invoke legacy ingest."""
     from stl_curator.catalog_command import run_catalog
 
     try:
-        summary = run_catalog(store_root, source, vault, preview_cache, dry_run=dry_run)
+        summary = run_catalog(
+            store_root, source, vault, preview_cache, dry_run=dry_run, store_id=store_id
+        )
     except (OSError, ValueError) as exc:
         raise typer.BadParameter(str(exc)) from exc
     for key, value in summary.items():
