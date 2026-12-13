@@ -58,6 +58,18 @@ def _write_report(path: Path, data: str, *, replace: bool) -> None:
             temp.unlink(missing_ok=True)
 
 
+_ITEM_SIZE = re.compile(r"\((tiny|small|medium|large|huge|gigantic)\)", re.IGNORECASE)
+
+
+def _size_tags(title: str) -> tuple[str, ...]:
+    """Only use a single explicit parenthesized suffix on the item title."""
+    stripped = title.rstrip()
+    matches = list(_ITEM_SIZE.finditer(stripped))
+    if len(matches) != 1 or matches[0].end() != len(stripped):
+        return ()
+    return (f"size/{matches[0][1].lower()}",)
+
+
 def _ranked_candidates(item: dict) -> list[PreviewCandidate]:
     paths = [
         PreviewCandidate(f["path"], "item", item_id=item["id"])
@@ -137,6 +149,7 @@ def _item_record(
             row["title"],
             tuple(files.values()),
             set_id=row.get("set_id"),
+            semantic_tags=_size_tags(row["title"]),
             poses=tuple(poses),
             configurations=tuple(builds),
             preview=cover,

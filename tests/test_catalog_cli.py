@@ -151,3 +151,30 @@ def test_guide_and_unrelated_images_are_not_item_previews(tmp_path: Path) -> Non
     record = json.loads((vault / "catalog/inventory.json").read_text(encoding="utf-8"))["items"][0]
     roles = {Path(f["path"]).name: f["preview_role"] for f in record["sidecars"]}
     assert roles == {"assembly-guide.png": "guide", "Random Art.png": "unknown"}
+
+
+def test_catalog_emits_only_explicit_canonical_size_tags(tmp_path: Path) -> None:
+    from stl_curator.catalog_command import _size_tags
+
+    for size in ("tiny", "small", "medium", "large", "huge", "gigantic"):
+        assert _size_tags(f"Model ({size.upper()})") == (f"size/{size}",)
+    assert _size_tags("Large gate") == ()
+    assert _size_tags("Model (Gargantuan)") == ()
+    assert _size_tags("Model (small cut)") == ()
+    assert _size_tags("Model (Small) (Large)") == ()
+
+    store = tmp_path / "store"
+    source = store / "Ape (Huge)"
+    source.mkdir(parents=True)
+    (source / "Ape (Huge).stl").write_bytes(b"fixture")
+    output = tmp_path / "preview"
+    args = ["catalog", "--store-root", str(store), "--source", source.name, "--vault", str(output)]
+    result = CliRunner().invoke(app, args)
+    assert result.exit_code == 0, result.output
+    note = next((output / "catalog/items").glob("*.md"))
+    text = note.read_text(encoding="utf-8")
+    assert "size/huge" in text
+    note.write_text(text.replace("size/huge", "size/large"), encoding="utf-8")
+    assert CliRunner().invoke(app, args).exit_code == 0
+    assert "size/large" in note.read_text(encoding="utf-8")
+    assert "size/huge" not in note.read_text(encoding="utf-8")
