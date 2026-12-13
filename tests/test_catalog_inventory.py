@@ -230,6 +230,46 @@ def test_flat_release_requires_exact_variant_evidence_not_common_prefix(tmp_path
     assert [r["path"] for r in result["review"]] == ["Release/Goblin Misc.stl"]
 
 
+@pytest.mark.parametrize(
+    ("folder", "names", "titles"),
+    [
+        (
+            "Release",
+            ["Crow.stl", "Crow_supported.stl", "Eagle.stl", "Eagle_supported.stl"],
+            ["Crow", "Eagle"],
+        ),
+        ("Skiff", ["part_1.stl", "part_2.stl"], ["Skiff"]),
+        (
+            "Section",
+            [
+                "Hull Front.stl",
+                "Hull Front_supported.stl",
+                "Hull Rear.stl",
+                "Hull Rear_supported.stl",
+            ],
+            [],
+        ),
+    ],
+)
+def test_same_evidence_groups_identically_at_wider_scope(
+    tmp_path: Path, folder: str, names: list[str], titles: list[str]
+) -> None:
+    directory = f"Studio/{folder}"
+    fixture(tmp_path, [f"{directory}/{name}" for name in names])
+    narrow = build_catalog_inventory(tmp_path, [directory])
+    wide = build_catalog_inventory(tmp_path, ["Studio"])
+    for inventory in (narrow, wide):
+        assert [row["title"] for row in inventory["items"]] == titles
+    for key in ("sets", "items", "review"):
+        assert [
+            {k: v for k, v in row.items() if k not in {"source_id", "source_ids"}}
+            for row in narrow[key]
+        ] == [
+            {k: v for k, v in row.items() if k not in {"source_id", "source_ids"}}
+            for row in wide[key]
+        ]
+
+
 def test_unmarked_files_mixed_with_alternates_do_not_inflate_parts(tmp_path):
     fixture(
         tmp_path,
@@ -327,3 +367,26 @@ def test_nested_support_pair_is_not_item_among_unresolved_sections(tmp_path):
     assert result["items"] == []
     assert result["sets"] == []
     assert sorted(f["path"] for r in result["review"] for f in r["files"]) == sorted(paths)
+
+
+def test_set_membership_uses_item_locations_across_scope_boundaries(tmp_path: Path) -> None:
+    fixture(
+        tmp_path,
+        [
+            "Studio/Skiff/Skiff.stl",
+            "Studio/Skiff/Scout/Scout.stl",
+            "Studio/Release/Crow/Crow.stl",
+            "Studio/Release/Imp/Imp.stl",
+        ],
+    )
+    wide = build_catalog_inventory(tmp_path, ["Studio"])
+    expected = {row["path"]: row["id"] for row in wide["sets"]}
+    assert set(expected) == {"Studio/Skiff", "Studio/Release"}
+    for scopes, name in [
+        (["Studio/Skiff"], "Studio/Skiff"),
+        (["Studio/Release/Crow", "Studio/Release/Imp"], "Studio/Release"),
+    ]:
+        narrow = build_catalog_inventory(tmp_path, scopes)
+        (group,) = narrow["sets"]
+        assert group["id"] == expected[name]
+        assert {row["set_id"] for row in narrow["items"]} == {group["id"]}

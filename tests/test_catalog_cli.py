@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from stl_curator.cli import app
@@ -158,6 +159,42 @@ def test_earlier_pilot_inventory_requires_explicit_migration(tmp_path: Path) -> 
     assert "fresh vault" in result.output
     assert (catalog / "inventory.json").read_bytes() == old
     assert not (catalog / "items").exists()
+
+
+def test_first_run_binds_store_before_new_notes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from stl_curator import catalog_command
+
+    store, output = _fixture(tmp_path)
+    report = catalog_command._write_report
+
+    def interrupted_report(path: Path, data: str, *, replace: bool) -> None:
+        if path.name == "inventory.json":
+            raise OSError("interrupted")
+        report(path, data, replace=replace)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(catalog_command, "_write_report", interrupted_report)
+        with pytest.raises(OSError, match="interrupted"):
+            catalog_command.run_catalog(
+                store, [Path("Market Chair")], output, None, dry_run=False, store_id="custom"
+            )
+    catalog_command.run_catalog(store, [Path("Market Chair")], output, None, dry_run=False)
+    assert len(list((output / "catalog/items").glob("*.md"))) == 1
+    assert json.loads((output / "catalog/inventory.json").read_bytes())["store_id"] == "custom"
+
+
+def test_catalog_tags_matching_ctb_slicer_files(tmp_path: Path) -> None:
+    store, output = _fixture(tmp_path)
+    (store / "Market Chair/Market Chair.ctb").write_bytes(b"synthetic")
+    result = CliRunner().invoke(
+        app,
+        ["catalog", "--store-root", str(store), "--source", "Market Chair", "--vault", str(output)],
+    )
+    assert result.exit_code == 0, result.output
+    (note,) = (output / "catalog/items").glob("*.md")
+    assert "format/ctb" in note.read_text(encoding="utf-8")
 
 
 def test_catalog_groups_poses_and_embeds_only_their_matched_preview(tmp_path: Path) -> None:

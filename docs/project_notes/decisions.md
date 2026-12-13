@@ -82,13 +82,15 @@ New decisions start at ADR-001.
   A removable store can change drive letters, and operators can select different folders on each run.
 - **Decision.** The catalog uses one persistent logical store name per vault. On the first run
   supply `--store-id` or `STL_CURATOR_STORE_ID`, or accept `3d-printing`. Subsequent runs reuse the
-  inventory's name. Give separate stores distinct names and vaults. Keep `--store-root` pointed
+  name recorded in `catalog/store.json` before the first note is written. Give separate
+  stores distinct names and vaults. Keep `--store-root` pointed
   at the same logical directory on each mount, and repeat `--source` to bound enumeration.
 - **Identity.** Scope paths use the stored filename spelling and POSIX separators. Item IDs
   derive from the store name, item directory and recognized item name. Set IDs use the store
   name and set directory. Choices and parts derive from their parent ID and parsed labels.
   Review decisions should identify files by logical store and store-relative path. Inventory
   source IDs describe grouping scopes, and `sources[].scan_folders` lists the actual selections.
+  A set may contain items from several scopes, listed in its `source_ids`.
 - **Consequences.** Widening discovery preserves IDs for the same inferred entities. A rename or
   a changed grouping can require an explicit decision. Inventory version 2 refuses to replace
   version 1 pilot output. Use a fresh vault until [#6](https://github.com/jaydee829/stl-curator/issues/6)

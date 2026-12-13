@@ -43,6 +43,39 @@ def test_interrupted_initial_pair_write_can_be_retried(
     assert write_catalog(tmp_path, items=[item]) == []
 
 
+def test_interrupted_update_keeps_generated_fields_refreshable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from stl_curator import catalog_notes
+
+    original = CatalogItem("chair", "Original", (), semantic_tags=("old",))
+    updated = CatalogItem("chair", "Updated", (), semantic_tags=("updated",))
+    write_catalog(tmp_path, items=[original])
+    path = tmp_path / "catalog/items/chair.md"
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write("\nHandwritten notes.\n")
+    manifest = tmp_path / "catalog/manifests/item-chair.json"
+    atomic_write = catalog_notes._atomic_write
+
+    def interrupted_write(path: Path, data: bytes) -> None:
+        if path == manifest and "# Updated" in (tmp_path / "catalog/items/chair.md").read_text():
+            raise OSError("interrupted")
+        atomic_write(path, data)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(catalog_notes, "_atomic_write", interrupted_write)
+        with pytest.raises(OSError, match="interrupted"):
+            write_catalog(tmp_path, items=[updated])
+    write_catalog(tmp_path, items=[updated])
+    final = CatalogItem("chair", "Final", (), semantic_tags=("final",))
+    write_catalog(tmp_path, items=[final])
+    note = frontmatter.load(path)
+    assert "# Final" in note.content
+    assert note["tags"] == ["final"]
+    assert "Handwritten notes." in note.content
+    assert write_catalog(tmp_path, items=[final]) == []
+
+
 def test_standalone_prop_only_tags_structured_facts(tmp_path):
     item = CatalogItem(
         "chair",

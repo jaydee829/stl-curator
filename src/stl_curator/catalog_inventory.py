@@ -7,7 +7,7 @@ import json
 import os
 import re
 import stat
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -306,7 +306,7 @@ def _plain_label(base: tuple[str, ...]) -> bool:
 
 
 def _group_meshes(
-    files: list[dict], root: Path, source_id: str, store_id: str
+    files: list[dict], source_id: str, store_id: str
 ) -> tuple[list[dict], list[dict]]:
     layouts = defaultdict(list)
     review = []
@@ -328,20 +328,22 @@ def _group_meshes(
             not n.conflict and not n.base and n.part for f, n in entries if f["kind"] == "mesh"
         )
         folder_anchor = _plain_label(anchor) and (
-            anchor_has_match or (directory != root and explicit_parts_only)
+            anchor_has_match or (len(directory.parts) > 1 and explicit_parts_only)
         )
         fingerprints = defaultdict(set)
         for record, name in entries:
             if record["kind"] == "mesh" and not name.conflict:
                 fingerprints[_key(name.base)].add((record["format"], name.support))
-        # Matching support/format exports are variant evidence, not independent
-        # item identity. Only treat them as a flat release signature at the
-        # selected boundary when multiple named families exhibit that pattern.
-        # In nested folders a matched pair may just be one component of a kit.
+        # Support pairs can describe components within a kit. Restrict the flat
+        # release fallback to a top-level folder or one explicitly named Release.
         flat_export_families = {
-            key for key, variants in fingerprints.items() if _plain_label(key) and len(variants) > 1
+            key
+            for key, variants in fingerprints.items()
+            if _plain_label(key) and len(variants) > 1 and not _PARTS.intersection(key)
         }
-        allow_flat_export_families = directory == root and len(flat_export_families) > 1
+        allow_flat_export_families = (
+            len(directory.parts) == 1 or "release" in _key(anchor)
+        ) and len(flat_export_families) > 1
         meshes = defaultdict(list)
         projects = []
         unresolved_meshes = False
@@ -505,11 +507,18 @@ def _group_meshes(
     return sorted(items, key=lambda i: (i["path"], i["title"], i["id"])), review
 
 
-def _sets(items: list[dict], root: Path, source_id: str, store_id: str) -> list[dict]:
+def _sets(items: list[dict], store_id: str) -> list[dict]:
+    local_counts = Counter(Path(item["path"]) for item in items)
+    parents = {directory.parent for directory in local_counts}
     boundaries = defaultdict(list)
     for item in items:
         directory = Path(item["path"])
-        if directory != root and "exact_folder_anchor" in item["evidence"]:
+        if (
+            local_counts[directory] == 1
+            and directory not in parents
+            and len(directory.parts) > 1
+            and "exact_folder_anchor" in item["evidence"]
+        ):
             directory = directory.parent
         boundaries[directory].append(item)
     sets = []
@@ -524,7 +533,7 @@ def _sets(items: list[dict], root: Path, source_id: str, store_id: str) -> list[
             {
                 "id": set_id,
                 "title": directory.name,
-                "source_id": source_id,
+                "source_ids": sorted({item["source_id"] for item in members}),
                 "path": path,
                 "item_ids": [item["id"] for item in members],
                 "sidecars": [],
@@ -604,7 +613,8 @@ def build_catalog_inventory(
     if not store_id.strip() or store_id != store_id.strip():
         raise ValueError("store ID must be nonempty and have no surrounding whitespace")
     store, roots = _validated_bounds(store_root, source_roots)
-    sources, sets, items, review = [], [], [], []
+    sources, items, review = [], [], []
+    pending_sidecars = []
     scope_groups: dict[Path, list[Path]] = defaultdict(list)
     for path in roots:
         directory, _ = _directory_layout(path.relative_to(store))
@@ -625,12 +635,14 @@ def build_catalog_inventory(
             review.extend(scan_review)
         model_files = [f for f in files if f["kind"] in {"mesh", "slicer_project"}]
         sidecars = [f for f in files if f["kind"] not in {"mesh", "slicer_project"}]
-        local_items, group_review = _group_meshes(model_files, relative, source_id, store_id)
-        local_sets = _sets(local_items, relative, source_id, store_id)
+        local_items, group_review = _group_meshes(model_files, source_id, store_id)
         review.extend(group_review)
-        review.extend(_sidecars(sidecars, local_items, local_sets, source_id))
-        sets.extend(local_sets)
+        pending_sidecars.append((sidecars, local_items, source_id))
         items.extend(local_items)
+    items.sort(key=lambda item: (item["path"], item["title"], item["id"]))
+    sets = _sets(items, store_id)
+    for sidecars, local_items, source_id in pending_sidecars:
+        review.extend(_sidecars(sidecars, local_items, sets, source_id))
     return {
         "schema_version": INVENTORY_VERSION,
         "store_id": store_id,

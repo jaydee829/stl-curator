@@ -18,7 +18,7 @@ from urllib.parse import unquote, urlsplit
 
 import frontmatter
 
-_FORMATS = frozenset({"stl", "lys", "chitubox", "obj", "3mf", "ply"})
+_FORMATS = frozenset({"stl", "lys", "chitubox", "ctb", "obj", "3mf", "ply"})
 _SUPPORT = frozenset({"supported", "unsupported"})
 _ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,99}\Z")
 _RESERVED = re.compile(r"(?:con|prn|aux|nul|com[1-9]|lpt[1-9])\Z")
@@ -324,6 +324,7 @@ def write_catalog(
                 raise ValueError(f"Unknown set id for {item.id}: {item.set_id}")
             members[item.set_id].append(item)
     changes: dict[Path, bytes] = {}
+    pending_updates: dict[Path, tuple[Path, bytes]] = {}
 
     def schedule(
         record: CatalogItem | CatalogSet, kind: str, extra: dict, lines: list[str]
@@ -348,6 +349,15 @@ def write_catalog(
             if prior["schema_version"] != 1 or prior["id"] != record.id or prior["kind"] != kind:
                 raise ValueError(f"Unexpected catalog manifest schema or identity: {manifest}")
             previous = prior["generated"]
+            if "pending_note" in prior and note.exists():
+                pending = prior["pending_note"]
+                actual = hashlib.sha256(note.read_bytes()).hexdigest()
+                if actual == pending["before"]:
+                    previous = pending["previous_generated"]
+                elif actual != pending["after"]:
+                    raise ValueError(
+                        f"Note changed during an interrupted catalog update. Review {note} and {manifest}."
+                    )
         detail = {
             "schema_version": 1,
             "kind": kind,
@@ -367,6 +377,21 @@ def write_catalog(
         for path, payload in outputs:
             if not path.exists() or path.read_bytes() != payload:
                 changes[path] = payload
+        if previous is not None and note.exists() and note in changes and manifest in changes:
+            # Record both baselines before replacing an existing note. A retry can
+            # then distinguish the old/new generated content from a human edit.
+            pending_detail = {
+                **detail,
+                "pending_note": {
+                    "before": hashlib.sha256(note.read_bytes()).hexdigest(),
+                    "after": hashlib.sha256(note_data).hexdigest(),
+                    "previous_generated": previous,
+                },
+            }
+            pending_updates[note] = (
+                manifest,
+                json.dumps(pending_detail, ensure_ascii=False).encode("utf-8"),
+            )
 
     for item in sorted(by_item.values(), key=lambda item: item.id):
         catalog_set = by_set.get(item.set_id) if item.set_id is not None else None
@@ -381,5 +406,8 @@ def write_catalog(
         schedule(record_set, "set", {}, lines)
     if not dry_run:
         for path, payload in changes.items():
+            if path in pending_updates:
+                manifest, recovery = pending_updates[path]
+                _atomic_write(manifest, recovery)
             _atomic_write(path, payload)
     return list(changes)

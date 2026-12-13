@@ -188,9 +188,12 @@ def run_catalog(
         if path is not None:
             _ordinary_chain(path.absolute())
     inventory_path = vault / "catalog" / "inventory.json"
-    _ordinary_chain(inventory_path.absolute())
-    if inventory_path.exists():
-        prior = json.loads(inventory_path.read_bytes())
+    binding_path = inventory_path.with_name("store.json")
+    for existing in (binding_path, inventory_path):
+        _ordinary_chain(existing.absolute())
+        if not existing.exists():
+            continue
+        prior = json.loads(existing.read_bytes())
         if not isinstance(prior, dict) or prior.get("schema_version") != INVENTORY_VERSION:
             raise ValueError(
                 "Catalog identity version differs. Use a fresh vault or migrate the existing catalog."
@@ -212,7 +215,10 @@ def run_catalog(
     }
     if dry_run:
         return summary
-    vault.mkdir(parents=True, exist_ok=True)
+    binding = {"schema_version": INVENTORY_VERSION, "store_id": inventory["store_id"]}
+    _write_report(binding_path, json.dumps(binding) + "\n", replace=False)
+    if json.loads(binding_path.read_bytes()) != binding:
+        raise ValueError("The vault's logical store changed. Use a fresh vault.")
     records = [_item_record(i, store_root, vault, preview_cache) for i in inventory["items"]]
     write_catalog(
         vault,
