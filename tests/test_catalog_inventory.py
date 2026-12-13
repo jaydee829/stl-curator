@@ -250,3 +250,19 @@ def test_unclassified_suffix_under_anchored_item_is_not_a_new_item(tmp_path):
     assert [item["title"] for item in result["items"]] == ["Ape"]
     assert any("Sword" in f["path"] for entry in result["review"] for f in entry["files"])
     assert result["items"][0]["choices"][0]["part_count"] is None
+
+
+def test_nested_support_pair_is_not_item_among_unresolved_sections(tmp_path):
+    section = "Release/Longship/Starboard"
+    paths = [
+        f"{section}/Hull Front Right.stl",
+        f"{section}/Hull Front Right supported.stl",
+        f"{section}/Hull Front Right supported.lys",
+        f"{section}/Deck Upper Right.stl",
+        f"{section}/Figurehead Lock.stl",
+    ]
+    fixture(tmp_path, paths)
+    result = build_catalog_inventory(tmp_path, ["Release"])
+    assert result["items"] == []
+    assert result["sets"] == []
+    assert sorted(f["path"] for r in result["review"] for f in r["files"]) == sorted(paths)

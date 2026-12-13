@@ -317,6 +317,14 @@ def _group_meshes(files: list[dict], root: Path, source_id: str) -> tuple[list[d
         for record, name in entries:
             if record["kind"] == "mesh" and not name.conflict:
                 fingerprints[_key(name.base)].add((record["format"], name.support))
+        # Matching support/format exports are variant evidence, not independent
+        # item identity. Only treat them as a flat release signature at the
+        # selected boundary when multiple named families exhibit that pattern.
+        # In nested folders a matched pair may just be one component of a kit.
+        flat_export_families = {
+            key for key, variants in fingerprints.items() if _plain_label(key) and len(variants) > 1
+        }
+        allow_flat_export_families = directory == root and len(flat_export_families) > 1
         meshes = defaultdict(list)
         projects = []
         unresolved_meshes = False
@@ -333,7 +341,10 @@ def _group_meshes(files: list[dict], root: Path, source_id: str) -> tuple[list[d
             elif record["kind"] == "slicer_project":
                 projects.append((record, name, _key(base)))
             elif (
-                anchored or explicit or len(fingerprints) == 1 or len(fingerprints[_key(base)]) > 1
+                anchored
+                or explicit
+                or len(fingerprints) == 1
+                or (allow_flat_export_families and _key(base) in flat_export_families)
             ):
                 meshes[_key(base)].append((record, name, base, anchored))
             else:
