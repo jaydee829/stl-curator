@@ -1,0 +1,222 @@
+import json
+
+import frontmatter
+import pytest
+
+from stl_curator.catalog_notes import (
+    CatalogBuild,
+    CatalogFile,
+    CatalogItem,
+    CatalogPose,
+    CatalogSet,
+    write_catalog,
+)
+
+
+def test_standalone_prop_only_tags_structured_facts(tmp_path):
+    item = CatalogItem(
+        "chair",
+        "Chair",
+        (
+            CatalogFile("kit/chair.stl", "stl"),
+            CatalogFile("kit/supported.jpg", "jpg"),
+            CatalogFile("kit/readme.txt", "txt"),
+        ),
+        semantic_tags=("prop", "chair"),
+        description="A short-backed chair.",
+        preview="previews/chair.png",
+    )
+    write_catalog(tmp_path, items=[item])
+    path = tmp_path / "catalog/items/chair.md"
+    note = frontmatter.load(path)
+    assert set(note["tags"]) == {"format/stl", "prop", "chair"}
+    assert note["id"] == "chair"
+    assert note["kind"] == "item"
+    assert "part_count" not in note
+    assert "A short-backed chair." in note.content
+    assert "![[previews/chair.png]]" in note.content
+    assert "kit/chair.stl" not in note.content
+    manifest = json.loads((path.parent / "../manifests/item-chair.json").read_bytes())
+    assert manifest["files"][0]["relative_path"] == "kit/chair.stl"
+    assert note["manifest"] == "[[catalog/manifests/item-chair.json]]"
+    assert "[File manifest](../manifests/item-chair.json)" in note.content
+
+
+def test_pose_previews_and_both_support_states_with_explicit_evidence(tmp_path):
+    item = CatalogItem(
+        "dragon",
+        "Dragon",
+        (
+            CatalogFile("flight.stl", "stl", "unsupported"),
+            CatalogFile("flight.lys", "lys", "supported"),
+            CatalogFile("roost.ctb", "chitubox"),
+        ),
+        poses=(
+            CatalogPose("Flying", "Wings outstretched.", "previews/flying.png"),
+            CatalogPose("Roosting"),
+        ),
+        configurations=(CatalogBuild("Flying", 2), CatalogBuild("Roosting", 4)),
+    )
+    write_catalog(tmp_path, items=[item])
+    note = frontmatter.load(tmp_path / "catalog/items/dragon.md")
+    assert set(note["tags"]) == {
+        "format/stl",
+        "format/lys",
+        "format/chitubox",
+        "supported",
+        "unsupported",
+    }
+    assert "part_count" not in note
+    assert "Flying: Wings outstretched." in note.content
+    assert "![[previews/flying.png]]" in note.content
+    assert "Roosting" in note.content
+    assert len(list((tmp_path / "catalog/items").glob("*.md"))) == 1
+    manifest = json.loads((tmp_path / "catalog/manifests/item-dragon.json").read_bytes())
+    assert manifest["configurations"] == [
+        {"name": "Flying", "part_count": 2},
+        {"name": "Roosting", "part_count": 4},
+    ]
+
+
+def test_multipart_count_is_per_build_not_file_count(tmp_path):
+    item = CatalogItem(
+        "golem",
+        "Golem",
+        tuple(CatalogFile(f"part-{n}.stl", "stl") for n in range(6)),
+        configurations=(CatalogBuild("Assembly", 3),),
+    )
+    write_catalog(tmp_path, items=[item])
+    note = frontmatter.load(tmp_path / "catalog/items/golem.md")
+    assert note["part_count"] == 3
+    assert "parts/3" in note["tags"]
+    assert "parts/6" not in note["tags"]
+
+
+def test_set_and_item_links_resolve_without_legacy_writes(tmp_path):
+    legacy = tmp_path / "models"
+    legacy.mkdir()
+    (legacy / "old.md").write_text("legacy")
+    item = CatalogItem("chair", "Chair", (), set_id="craft")
+    write_catalog(tmp_path, items=[item], sets=[CatalogSet("craft", "Craft", "[[Makers/Smith]]")])
+    item_path = tmp_path / "catalog/items/chair.md"
+    set_path = tmp_path / "catalog/sets/craft.md"
+    assert "[Craft](../sets/craft.md)" in item_path.read_text()
+    assert "[[catalog/sets/craft]]" == frontmatter.load(item_path)["set"]
+    assert "[Chair](../items/chair.md)" in set_path.read_text()
+    assert "[[Makers/Smith]]" == frontmatter.load(set_path)["creator"]
+    assert (legacy / "old.md").read_text() == "legacy"
+    assert (tmp_path / "catalog/manifests/set-craft.json").is_file()
+
+
+def test_rerun_preserves_manual_content_tags_links_and_stable_paths(tmp_path):
+    old = CatalogItem(
+        "chair", "Chair", (CatalogFile("chair.stl", "stl"),), semantic_tags=("prop", "chair")
+    )
+    write_catalog(tmp_path, items=[old])
+    path = tmp_path / "catalog/items/chair.md"
+    note = frontmatter.load(path)
+    note["tags"].remove("chair")
+    note["tags"].append("furniture")
+    note["creator"] = "[[My attribution]]"
+    note.content += "\n\nA note I wrote. [[Campaign ideas]]"
+    path.write_text(frontmatter.dumps(note), encoding="utf-8")
+    new = CatalogItem(
+        "chair",
+        "Tall Chair",
+        (CatalogFile("chair.lys", "lys"),),
+        semantic_tags=("prop", "chair"),
+        creator_link="[[Auto creator]]",
+    )
+    write_catalog(tmp_path, items=[new])
+    note = frontmatter.load(path)
+    assert "# Tall Chair" in note.content
+    assert "A note I wrote. [[Campaign ideas]]" in note.content
+    assert note["creator"] == "[[My attribution]]"
+    assert set(note["tags"]) == {"format/lys", "prop", "furniture"}
+    assert len(list(path.parent.glob("*.md"))) == 1
+    files = [p for p in (tmp_path / "catalog").rglob("*") if p.is_file()]
+    snapshot = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in files}
+    write_catalog(tmp_path, items=[new])
+    assert snapshot == {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in files}
+
+
+def test_edits_inside_summary_are_not_overwritten(tmp_path):
+    write_catalog(tmp_path, items=[CatalogItem("chair", "Chair", ())])
+    path = tmp_path / "catalog/items/chair.md"
+    path.write_text(path.read_text().replace("# Chair", "# My chair [[Workshop]]"))
+    write_catalog(tmp_path, items=[CatalogItem("chair", "Tall chair", ())])
+    assert "# My chair [[Workshop]]" in path.read_text()
+    assert "# Tall chair" not in path.read_text()
+
+
+def test_dry_run_does_not_write_or_create_output(tmp_path):
+    output = tmp_path / "never-created"
+    changes = write_catalog(output, items=[CatalogItem("chair", "Chair", ())], dry_run=True)
+    assert set(changes) == {
+        output / "catalog/items/chair.md",
+        output / "catalog/manifests/item-chair.json",
+    }
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("bad_id", ["../outside", "a/b", "CON"])
+def test_rejects_unsafe_ids_before_writing(tmp_path, bad_id):
+    with pytest.raises(ValueError):
+        write_catalog(tmp_path, items=[CatalogItem(bad_id, "Chair", ())])
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("preview", ["../image.png", "C:/image.png", "p/image.png|x"])
+def test_rejects_unsafe_preview_targets(tmp_path, preview):
+    with pytest.raises(ValueError):
+        write_catalog(tmp_path, items=[CatalogItem("chair", "Chair", (), preview=preview)])
+    assert not list(tmp_path.iterdir())
+
+
+def test_local_cached_preview_has_clickable_fallback(tmp_path):
+    preview = "file:///C:/STL%20Cache/chair.webp"
+    write_catalog(tmp_path, items=[CatalogItem("chair", "Chair", (), preview=preview)])
+    note = frontmatter.load(tmp_path / "catalog/items/chair.md")
+    assert "![Preview](<file:///C:/STL%20Cache/chair.webp>)" in note.content
+    assert "[Open preview](<file:///C:/STL%20Cache/chair.webp>)" in note.content
+
+
+def test_unmanaged_note_collision_is_not_overwritten(tmp_path):
+    destination = tmp_path / "catalog/items/chair.md"
+    destination.parent.mkdir(parents=True)
+    destination.write_text("My entirely separate note")
+    with pytest.raises(ValueError, match="unmanaged"):
+        write_catalog(tmp_path, items=[CatalogItem("chair", "Chair", ())])
+    assert destination.read_text() == "My entirely separate note"
+    assert not (tmp_path / "catalog/manifests").exists()
+
+
+def test_manual_link_and_summary_stay_owned_even_if_future_source_matches(tmp_path):
+    item = CatalogItem("chair", "Chair", (), creator_link="[[Auto]]")
+    write_catalog(tmp_path, items=[item])
+    path = tmp_path / "catalog/items/chair.md"
+    path.write_text(
+        path.read_text().replace("[[Auto]]", "[[Human]]").replace("# Chair", "# Tall Chair"),
+        encoding="utf-8",
+    )
+    write_catalog(
+        tmp_path, items=[CatalogItem("chair", "Tall Chair", (), creator_link="[[Human]]")]
+    )
+    write_catalog(tmp_path, items=[CatalogItem("chair", "Throne", (), creator_link="[[Later]]")])
+    note = frontmatter.load(path)
+    assert note["creator"] == "[[Human]]"
+    assert "# Tall Chair" in note.content
+
+
+def test_files_cannot_route_through_symlinked_output_directory(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    catalog = tmp_path / "catalog"
+    catalog.mkdir()
+    try:
+        (catalog / "items").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("creating symlinks is not permitted on this machine")
+    with pytest.raises(ValueError, match="aliased"):
+        write_catalog(tmp_path, items=[CatalogItem("chair", "Chair", ())])
+    assert not list(outside.iterdir())

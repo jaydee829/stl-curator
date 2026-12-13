@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Annotated
 
 import typer
 
@@ -38,6 +39,30 @@ def rebuild(config: Path = typer.Option(Path("config.toml"), "--config")) -> Non
     cfg = load_config(config)
     n = rebuild_cache_fn(cfg)
     typer.echo(f"restored {n} groups from vault")
+
+
+@app.command("catalog")
+def catalog(
+    store_root: Annotated[Path, typer.Option("--store-root", help="Read-only model store")],
+    source: Annotated[
+        list[Path],
+        typer.Option("--source", help="Explicit folder under the store; repeat as needed"),
+    ],
+    vault: Annotated[Path, typer.Option("--vault", help="Separate destination vault")],
+    preview_cache: Annotated[
+        Path | None, typer.Option("--preview-cache", help="Optional external thumbnail cache")
+    ] = None,
+    dry_run: bool = typer.Option(False, "--dry-run", help="Report without writing files"),
+) -> None:
+    """Catalog only explicitly selected folders; don't invoke legacy ingest."""
+    from stl_curator.catalog_command import run_catalog
+
+    try:
+        summary = run_catalog(store_root, source, vault, preview_cache, dry_run=dry_run)
+    except (OSError, ValueError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    for key, value in summary.items():
+        typer.echo(f"{key:20} {value}")
 
 
 if __name__ == "__main__":
