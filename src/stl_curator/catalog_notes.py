@@ -177,17 +177,34 @@ def _block(title: str, lines: list[str], manifest_name: str) -> str:
     )
 
 
+def valid_mmf_link(value: object) -> bool:
+    """Return whether this is an HTTPS link on the MyMiniFactory host."""
+    return isinstance(value, str) and bool(
+        re.fullmatch(r"https://(?:www\.)?myminifactory\.com/[A-Za-z0-9/%_.~?&=+-]+", value)
+    )
+
+
+def _review_header(meta: dict, folder_uri: str) -> list[str]:
+    lines = []
+    creator = meta.get("creator")
+    if isinstance(creator, str) and creator.strip():
+        lines.extend([f"**Creator** \u00b7 {_text(creator)}", ""])
+    tags = meta.get("tags", [])
+    if isinstance(tags, list):
+        visible = " ".join(
+            f"#{tag}" for tag in tags if isinstance(tag, str) and _TAG.fullmatch(tag)
+        )
+        if visible:
+            lines.extend([visible, ""])
+    links = [f"[Open files](<{folder_uri}>)"]
+    if valid_mmf_link(meta.get("mmf")):
+        links.append(f"[MyMiniFactory](<{meta['mmf']}>)")
+    lines.extend([" \u00b7 ".join(links), ""])
+    return lines
+
+
 def _item_summary(item: CatalogItem, catalog_set: CatalogSet | None) -> list[str]:
     lines: list[str] = []
-    if item.folder_uri:
-        if item.creator_link:
-            lines.extend([f"**Creator** · {_text(item.creator_link)}", ""])
-        tags = _item_metadata(item, catalog_set)["tags"]
-        lines.extend([" ".join(f"#{tag}" for tag in tags), ""])
-        links = [f"[Open files](<{item.folder_uri}>)"]
-        if item.mmf_url:
-            links.append(f"[MyMiniFactory](<{item.mmf_url}>)")
-        lines.extend([" · ".join(links), ""])
     if item.description:
         lines.extend([_text(item.description), ""])
     item_preview = _preview_lines(item.preview)
@@ -292,7 +309,9 @@ def _merge_metadata(current: dict, previous: dict, generated: dict) -> dict:
     return merged
 
 
-def _merge_note(path: Path, previous: dict | None, generated: dict, block: str) -> str:
+def _merge_note(
+    path: Path, previous: dict | None, generated: dict, block: str, folder_uri: str | None = None
+) -> str:
     meta = generated["metadata"]
     if not path.exists():
         return f"{_yaml(meta)}\n\n{block}\n"
@@ -307,17 +326,10 @@ def _merge_note(path: Path, previous: dict | None, generated: dict, block: str) 
         return text
     current = frontmatter.loads(header[0]).metadata
     new_meta = _merge_metadata(current, previous, generated)
-    if "tags" in meta and new_meta.get("tags") != meta["tags"]:
-        original_tags = " ".join(f"#{tag}" for tag in meta["tags"])
-        current_tags = new_meta.get("tags", [])
-        effective = (
-            " ".join(
-                f"#{tag}" for tag in current_tags if isinstance(tag, str) and _TAG.fullmatch(tag)
-            )
-            if isinstance(current_tags, list)
-            else ""
-        )
-        block = block.replace(f"\n{original_tags}\n", f"\n{effective}\n", 1)
+    if folder_uri and new_meta != meta:
+        original_header = "\n".join(_review_header(meta, folder_uri))
+        effective_header = "\n".join(_review_header(new_meta, folder_uri))
+        block = block.replace(original_header, effective_header, 1)
         generated["block_sha256"] = _digest(block)
     body = normalized[header.end() :]
     matches = list(_BLOCK.finditer(body))
@@ -406,6 +418,9 @@ def write_catalog(
         }
         if record.creator_link:
             metadata["creator"] = record.creator_link
+        folder_uri = record.folder_uri if isinstance(record, CatalogItem) else None
+        if folder_uri:
+            lines = _review_header(metadata, folder_uri) + lines
         block = _block(record.title, lines, manifest_name)
         previous = None
         if manifest.exists():
@@ -437,7 +452,9 @@ def write_catalog(
                     part.pop("pose", None)
         if kind == "set":
             detail["item_ids"] = [item.id for item in members[record.id]]
-        note_data = _merge_note(note, previous, detail["generated"], block).encode("utf-8")
+        note_data = _merge_note(note, previous, detail["generated"], block, folder_uri).encode(
+            "utf-8"
+        )
         manifest_data = (
             json.dumps(detail, allow_nan=False, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
         ).encode("utf-8")

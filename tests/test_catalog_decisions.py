@@ -157,3 +157,23 @@ def test_removed_frontmatter_tag_stays_out_of_visible_tags(tmp_path: Path) -> No
     _run(args, data)
     _run(args, data)
     assert "#arch" not in note.read_text(encoding="utf8")
+
+
+def test_manual_attribution_overrides_visible_creator_and_mmf(tmp_path: Path) -> None:
+    args, data, output = _pilot(tmp_path)
+    data["items"][0].update(
+        creator="First Studio", mmf_url="https://www.myminifactory.com/object/one"
+    )
+    _run(args, data)
+    (note,) = (output / "items").glob("*.md")
+    text = note.read_text(encoding="utf8")
+    note.write_text(
+        text.replace("First Studio", "Correct Studio", 1).replace("/object/one", "/object/two", 1),
+        encoding="utf8",
+    )
+    _run(args, data)
+    _run(args, data)
+    updated = note.read_text(encoding="utf8")
+    assert updated.count("Correct Studio") == 2
+    assert updated.count("/object/two") == 2
+    assert "First Studio" not in updated and "/object/one" not in updated

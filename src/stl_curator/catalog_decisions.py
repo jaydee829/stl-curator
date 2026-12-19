@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import re
 from collections import defaultdict
 from pathlib import PurePosixPath
 
 from stl_curator.catalog_inventory import _id
-from stl_curator.catalog_notes import _check_relative_path, _text
+from stl_curator.catalog_notes import _check_relative_path, _text, valid_mmf_link
 
 
 def _label(row: dict, field: str) -> str:
@@ -149,9 +148,7 @@ def apply_decisions(inventory: dict, data: dict, previous_keys: set[str]) -> lis
             raise ValueError("Expected a list of tags.")
         creator = _label(item, "creator") if "creator" in item else None
         mmf = _label(item, "mmf_url") if "mmf_url" in item else None
-        if mmf and not re.fullmatch(
-            r"https://(?:www\.)?myminifactory\.com/[A-Za-z0-9/%_.~?&=+-]+", mmf
-        ):
+        if mmf and not valid_mmf_link(mmf):
             raise ValueError("Invalid MyMiniFactory link.")
         choices = []
         pose_names: set[str] = set()
