@@ -53,6 +53,9 @@ def catalog(
         Path | None, typer.Option("--preview-cache", help="Optional external thumbnail cache")
     ] = None,
     dry_run: bool = typer.Option(False, "--dry-run", help="Report without writing files"),
+    decisions: Annotated[
+        Path | None, typer.Option("--decisions", help="Private reviewed assignments (JSON)")
+    ] = None,
     store_id: Annotated[
         str | None,
         typer.Option(
@@ -67,7 +70,13 @@ def catalog(
 
     try:
         summary = run_catalog(
-            store_root, source, vault, preview_cache, dry_run=dry_run, store_id=store_id
+            store_root,
+            source,
+            vault,
+            preview_cache,
+            dry_run=dry_run,
+            store_id=store_id,
+            decisions=decisions,
         )
     except (OSError, ValueError) as exc:
         raise typer.BadParameter(str(exc)) from exc

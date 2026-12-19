@@ -283,3 +283,16 @@ def test_files_cannot_route_through_symlinked_output_directory(tmp_path):
     with pytest.raises(ValueError, match="aliased"):
         write_catalog(tmp_path, items=[CatalogItem("chair", "Chair", ())])
     assert not list(outside.iterdir())
+
+
+def test_set_browsing_orders_titles_before_opaque_ids(tmp_path: Path) -> None:
+    write_catalog(
+        tmp_path,
+        items=[
+            CatalogItem("z", "Scout 01", (), set_id="kit"),
+            CatalogItem("a", "Scout 02", (), set_id="kit"),
+        ],
+        sets=[CatalogSet("kit", "Scouts")],
+    )
+    note = (tmp_path / "catalog/sets/kit.md").read_text(encoding="utf-8")
+    assert note.index("Scout 01") < note.index("Scout 02")
