@@ -40,6 +40,16 @@ This file tracks work history and ticket references.
   (human-regrouping claims, divergence-aware rebuild, path-scoped tombstones,
   POSIX-safe long_path) before merge.
 
+### 2026-12-13 - #1, #2, #3: Item-first catalog implementation
+- **Status**: Implemented on a review branch; Windows rollout tracked separately.
+- **Description**: Added a bounded read-only catalog command, item and set notes,
+  structured inventory, and opt-in local preview matching and staging.
+- **URL**: [Grouping](https://github.com/jaydee829/stl-curator/issues/1),
+  [Notes](https://github.com/jaydee829/stl-curator/issues/2),
+  [Previews](https://github.com/jaydee829/stl-curator/issues/3)
+- **Notes**: Synthetically tested; [Windows pilot](https://github.com/jaydee829/stl-curator/issues/4)
+  determines real-library coverage and whether local embeds render in Obsidian.
+
 ## Usage Tips
 
 - Log completed work with a ticket/PR id, date, and link so history stays traceable.

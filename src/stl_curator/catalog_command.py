@@ -1,0 +1,255 @@
+"""Glue for the opt-in catalog. Legacy ingest and its cache are not used."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import stat
+from collections.abc import Iterable
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+from stl_curator.catalog_inventory import (
+    DEFAULT_STORE_ID,
+    INVENTORY_VERSION,
+    build_catalog_inventory,
+)
+from stl_curator.catalog_notes import (
+    CatalogBuild,
+    CatalogFile,
+    CatalogItem,
+    CatalogPose,
+    CatalogSet,
+    write_catalog,
+)
+from stl_curator.catalog_previews import PreviewCandidate, select_previews, stage_preview
+
+
+def _ordinary_chain(path: Path) -> None:
+    """Reject junctions and symlinks even on existing path prefixes."""
+    for p in (*reversed(path.parents), path):
+        try:
+            info = p.lstat()
+        except FileNotFoundError:
+            continue
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
+            raise ValueError(f"Cannot use a linked or reparse-point catalog path: {p}")
+
+
+def _write_report(path: Path, data: str, *, replace: bool) -> None:
+    _ordinary_chain(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not replace:
+        try:
+            with path.open("x", encoding="utf-8", newline="\n") as stream:
+                stream.write(data)
+        except FileExistsError:
+            return  # Don't replace the private vault's existing landing note.
+        return
+    if path.is_file() and path.read_bytes() == data.encode("utf-8"):
+        return
+    temp = None
+    try:
+        with NamedTemporaryFile(
+            dir=path.parent, mode="w", encoding="utf-8", newline="\n", delete=False
+        ) as fd:
+            temp = Path(fd.name)
+            fd.write(data)
+        os.replace(temp, path)
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
+
+
+_ITEM_SIZE = re.compile(r"\((tiny|small|medium|large|huge|gigantic)\)", re.IGNORECASE)
+
+
+def _size_tags(title: str) -> tuple[str, ...]:
+    """Only use a single explicit parenthesized suffix on the item title."""
+    stripped = title.rstrip()
+    matches = list(_ITEM_SIZE.finditer(stripped))
+    if len(matches) != 1 or matches[0].end() != len(stripped):
+        return ()
+    return (f"size/{matches[0][1].lower()}",)
+
+
+def _ranked_candidates(item: dict) -> list[PreviewCandidate]:
+    paths = [
+        PreviewCandidate(f["path"], "item", item_id=item["id"])
+        for f in item.get("sidecars", ())
+        if f.get("preview_role") == "item"
+    ]
+    paths.extend(
+        PreviewCandidate(f["path"], "pose", item_id=item["id"], pose_id=choice["id"])
+        for choice in item["choices"]
+        if choice.get("pose")
+        for f in choice.get("sidecars", ())
+        if f.get("preview_role") == "pose"
+    )
+    return paths
+
+
+def _item_record(
+    row: dict, source_root: Path, vault: Path, cache: Path | None
+) -> tuple[CatalogItem, int]:
+    files = {}
+    pose_rows: dict[str, list[dict]] = {}
+    for choice in row["choices"]:
+        if choice.get("pose"):
+            pose_rows.setdefault(choice["pose"], []).append(choice)
+    builds = []
+    for choice in row["choices"]:
+        builds.append(CatalogBuild(choice["title"], choice.get("part_count")))
+        for part in choice["parts"]:
+            for f in part["files"]:
+                if f["kind"] not in {"mesh", "slicer_project"}:
+                    continue
+                support = f.get("support")
+                files[f["path"]] = CatalogFile(
+                    f["path"],
+                    format=f.get("format"),
+                    support=support if support in {"supported", "unsupported"} else None,
+                    facts={"part_id": part["id"], "choice_id": choice["id"]},
+                )
+    previews = None
+    if cache:
+        previews = select_previews(
+            row["id"],
+            [p["id"] for choices in pose_rows.values() for p in choices],
+            _ranked_candidates(row),
+        )
+    images = 0
+
+    def preview(candidate: PreviewCandidate | None) -> str | None:
+        nonlocal images
+        if not candidate or cache is None:
+            return None
+        result = stage_preview(
+            candidate,
+            source_root=source_root,
+            vault_root=vault,
+            cache_root=cache,
+            note_path=vault / "catalog" / "items" / f"{row['id']}.md",
+        )
+        uri = getattr(result, "uri", None)
+        if uri:
+            images += 1
+        return uri
+
+    cover = preview(previews.item) if previews else None
+    poses = []
+    for label, choices in pose_rows.items():
+        candidates = {
+            found.path: found
+            for choice in choices
+            if previews and (found := previews.poses.get(choice["id"]))
+        }
+        candidate = next(iter(candidates.values())) if len(candidates) == 1 else None
+        poses.append(CatalogPose(f"Pose {label}", preview=preview(candidate)))
+    return (
+        CatalogItem(
+            row["id"],
+            row["title"],
+            tuple(files.values()),
+            set_id=row.get("set_id"),
+            semantic_tags=_size_tags(row["title"]),
+            poses=tuple(poses),
+            configurations=tuple(builds),
+            preview=cover,
+        ),
+        images,
+    )
+
+
+def run_catalog(
+    store_root: Path,
+    folders: Iterable[Path],
+    vault: Path,
+    preview_cache: Path | None,
+    *,
+    dry_run: bool,
+    store_id: str | None = None,
+) -> dict[str, int]:
+    """Build the inventory and optional vault without touching the source collection."""
+    input_root = store_root.resolve()
+    output = vault.resolve()
+    cache = preview_cache.resolve() if preview_cache else None
+    for path in (output, cache):
+        if path is None:
+            continue
+        if path.is_relative_to(input_root):
+            raise ValueError("Catalog outputs cannot be inside the source store.")
+        if input_root.is_relative_to(path):
+            raise ValueError("Catalog outputs cannot contain the source store.")
+    if cache and (cache.is_relative_to(output) or output.is_relative_to(cache)):
+        raise ValueError("The thumbnail cache and vault must be separate folders.")
+    for path in (vault, preview_cache):
+        if path is not None:
+            _ordinary_chain(path.absolute())
+    inventory_path = vault / "catalog" / "inventory.json"
+    binding_path = inventory_path.with_name("store.json")
+    for existing in (binding_path, inventory_path):
+        _ordinary_chain(existing.absolute())
+        if not existing.exists():
+            continue
+        prior = json.loads(existing.read_bytes())
+        if not isinstance(prior, dict) or prior.get("schema_version") != INVENTORY_VERSION:
+            raise ValueError(
+                "Catalog identity version differs. Use a fresh vault or migrate the existing catalog."
+            )
+        prior_id = prior.get("store_id")
+        if not isinstance(prior_id, str) or not prior_id or store_id not in (None, prior_id):
+            raise ValueError(
+                "The vault belongs to another or unidentified logical store. Use a fresh vault."
+            )
+        store_id = prior_id
+    inventory = build_catalog_inventory(
+        store_root, folders, store_id=DEFAULT_STORE_ID if store_id is None else store_id
+    )
+    summary = {
+        "items": len(inventory["items"]),
+        "sets": len(inventory["sets"]),
+        "needs_review": len(inventory["review"]),
+        "image_embeds": 0,
+    }
+    if dry_run:
+        return summary
+    binding = {"schema_version": INVENTORY_VERSION, "store_id": inventory["store_id"]}
+    _write_report(binding_path, json.dumps(binding) + "\n", replace=False)
+    if json.loads(binding_path.read_bytes()) != binding:
+        raise ValueError("The vault's logical store changed. Use a fresh vault.")
+    records = [_item_record(i, store_root, vault, preview_cache) for i in inventory["items"]]
+    write_catalog(
+        vault,
+        items=[item for item, _ in records],
+        sets=[CatalogSet(s["id"], s["title"]) for s in inventory["sets"]],
+    )
+    _write_report(inventory_path, json.dumps(inventory, indent=2) + "\n", replace=True)
+
+    def entry(record: dict, folder: str) -> str:
+        title = re.sub(r"([\\`*_{}\[\]()<>#!|])", r"\\\1", " ".join(record["title"].split()))
+        return f"- [{title}]({folder}/{record['id']}.md)"
+
+    index = ["# Browse the catalog", "", "## Sets", ""]
+    index += [entry(row, "sets") for row in inventory["sets"]] or ["No sets in this batch."]
+    index += ["", "## Standalone items", ""]
+    index += [entry(row, "items") for row in inventory["items"] if not row.get("set_id")] or [
+        "No standalone items in this batch."
+    ]
+    index += [
+        "",
+        f"Items: {summary['items']} · Needs review: {summary['needs_review']}",
+        "",
+        "[Full inventory and unresolved groups](inventory.json)",
+        "",
+    ]
+    _write_report(vault / "catalog" / "Index.md", "\n".join(index), replace=True)
+    _write_report(
+        vault / "Start Here.md",
+        "# STL Catalog\n\n[Browse the catalog](catalog/Index.md). "
+        "This is a file index, not a record of ownership or print status.\n",
+        replace=False,
+    )
+    summary["image_embeds"] = sum(count for _, count in records)
+    return summary

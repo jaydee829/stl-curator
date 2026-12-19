@@ -1,0 +1,413 @@
+"""Render resolved item records without touching the legacy model index.
+
+The caller supplies stable IDs, grouping decisions, and support/part evidence.
+This module does not scan assets, infer identity, or create preview binaries.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from collections import defaultdict
+from collections.abc import Iterable
+from dataclasses import asdict, dataclass, field
+from pathlib import Path, PurePosixPath
+from tempfile import NamedTemporaryFile
+from urllib.parse import unquote, urlsplit
+
+import frontmatter
+
+_FORMATS = frozenset({"stl", "lys", "chitubox", "ctb", "obj", "3mf", "ply"})
+_SUPPORT = frozenset({"supported", "unsupported"})
+_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,99}\Z")
+_RESERVED = re.compile(r"(?:con|prn|aux|nul|com[1-9]|lpt[1-9])\Z")
+_TAG = re.compile(r"[\w/-]+\Z")
+_IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".bmp"})
+_START = "<!-- catalog:generated -->"
+_END = "<!-- /catalog:generated -->"
+_BLOCK = re.compile(r"(?m)^" + re.escape(_START) + r"\n.*?^" + re.escape(_END) + r"$", re.DOTALL)
+_YAML = re.compile(r"\A---[ \t]*\n.*?^---[ \t]*(?=\n|$)", re.MULTILINE | re.DOTALL)
+_MISSING = object()
+
+
+@dataclass(frozen=True)
+class CatalogFile:
+    relative_path: str
+    format: str | None = None
+    support: str | None = None
+    facts: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class CatalogPose:
+    name: str
+    description: str | None = None
+    preview: str | None = None
+
+
+@dataclass(frozen=True)
+class CatalogBuild:
+    name: str
+    part_count: int | None = None
+
+
+@dataclass(frozen=True)
+class CatalogItem:
+    id: str
+    title: str
+    files: tuple[CatalogFile, ...]
+    set_id: str | None = None
+    creator_link: str | None = None
+    semantic_tags: tuple[str, ...] = ()
+    poses: tuple[CatalogPose, ...] = ()
+    configurations: tuple[CatalogBuild, ...] = ()
+    preview: str | None = None
+    description: str | None = None
+
+
+@dataclass(frozen=True)
+class CatalogSet:
+    id: str
+    title: str
+    creator_link: str | None = None
+
+
+def _check_id(value: str) -> None:
+    if not _ID.fullmatch(value) or _RESERVED.fullmatch(value):
+        raise ValueError(f"Unsafe or noncanonical catalog id: {value!r}")
+
+
+def _check_relative_path(path: str) -> None:
+    parts = path.split("/")
+    if any(part in {"", ".", ".."} for part in parts) or re.search(r"[:\\\x00-\x1f]", path):
+        raise ValueError(f"Expected a vault- or source-relative POSIX path: {path!r}")
+
+
+def _text(value: str) -> str:
+    """Keep scanner text on one Markdown line; do not interpret its markup."""
+    return re.sub(r"([\\`*_{}\[\]()<>#!|])", r"\\\1", " ".join(value.split()))
+
+
+def _preview_lines(target: str | None) -> list[str]:
+    if not target:
+        return []
+    if target.startswith("file:///"):
+        uri = urlsplit(target)
+        if (
+            not re.fullmatch(r"file:///[A-Za-z0-9/_.:~%-]+", target)
+            or re.search(r"%(?![a-fA-F0-9]{2})", target)
+            or uri.path.startswith("//")
+        ):
+            raise ValueError(f"Unsafe preview URI: {target!r}")
+        decoded = unquote(uri.path)
+        if (
+            re.search(r"[\\\x00-\x1f]", decoded)
+            or any(part in {"", ".", ".."} for part in decoded[1:].split("/"))
+            or PurePosixPath(decoded).suffix.lower() not in _IMAGE_SUFFIXES
+        ):
+            raise ValueError(f"Unsafe preview URI path: {target!r}")
+        return [f"![Preview](<{target}>)", f"[Open preview](<{target}>)"]
+    _check_relative_path(target)
+    if re.search(r"[\[\]|#^<>%]", target) or (
+        PurePosixPath(target).suffix.lower() not in _IMAGE_SUFFIXES
+    ):
+        raise ValueError(f"Unsafe preview target: {target!r}")
+    return [f"![[{target}]]"]
+
+
+def _item_metadata(item: CatalogItem, catalog_set: CatalogSet | None) -> dict:
+    tags = {
+        f"format/{entry.format.lower()}"
+        for entry in item.files
+        if entry.format and entry.format.lower() in _FORMATS
+    }
+    for entry in item.files:
+        _check_relative_path(entry.relative_path)
+        if entry.support in _SUPPORT:
+            tags.add(entry.support)
+        elif entry.support is not None:
+            raise ValueError(f"Invalid support evidence: {entry.support!r}")
+
+    part_counts = [build.part_count for build in item.configurations]
+    if any(count is not None and (type(count) is not int or count < 1) for count in part_counts):
+        raise ValueError(f"Part counts must be positive integers or unknown: {item.id}")
+    fields = {}
+    if len(part_counts) == 1 and part_counts[0] is not None and part_counts[0] > 1:
+        fields["part_count"] = part_counts[0]
+        tags.add(f"parts/{part_counts[0]}")
+    for tag in item.semantic_tags:
+        if (
+            not _TAG.fullmatch(tag)
+            or not any(char.isalpha() for char in tag)
+            or tag.startswith(("format/", "parts/"))
+            or tag in _SUPPORT
+        ):
+            raise ValueError(f"Invalid semantic tag: {tag!r}")
+        tags.add(tag)
+    fields["tags"] = sorted(tags)
+    if catalog_set:
+        fields["set"] = f"[[catalog/sets/{catalog_set.id}]]"
+    return fields
+
+
+def _block(title: str, lines: list[str], manifest_name: str) -> str:
+    return "\n".join(
+        [
+            _START,
+            f"# {_text(title)}",
+            "",
+            *lines,
+            f"[File manifest](../manifests/{manifest_name})",
+            _END,
+        ]
+    )
+
+
+def _item_summary(item: CatalogItem, catalog_set: CatalogSet | None) -> list[str]:
+    lines: list[str] = []
+    if item.description:
+        lines.extend([_text(item.description), ""])
+    item_preview = _preview_lines(item.preview)
+    if item_preview:
+        lines.extend([*item_preview, ""])
+    if catalog_set:
+        lines.extend([f"Set: [{_text(catalog_set.title)}](../sets/{catalog_set.id}.md)", ""])
+    if item.poses:
+        lines.extend(["## Poses", ""])
+        for pose in item.poses:
+            description = f": {_text(pose.description)}" if pose.description else ""
+            lines.append(f"- {_text(pose.name)}{description}")
+            lines.extend(f"  {line}" for line in _preview_lines(pose.preview))
+        lines.append("")
+    return lines
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _yaml(metadata: dict) -> str:
+    post = frontmatter.Post("")
+    post.metadata = metadata
+    return frontmatter.dumps(post).rstrip("\n")
+
+
+def _merge_metadata(current: dict, previous: dict, generated: dict) -> dict:
+    old = previous["metadata"]
+    new = generated["metadata"]
+    locked = set(previous.get("manual_fields", []))
+    merged = current.copy()
+    for key in old.keys() | new.keys():
+        if key in locked:
+            continue
+        prior = old.get(key, _MISSING)
+        value = current.get(key, _MISSING)
+        updated = new.get(key, _MISSING)
+        if key == "tags" and isinstance(value, list):
+            previous_tags = previous.get("note_tags", old.get(key, []))
+            added = [tag for tag in value if tag not in previous_tags]
+            removed = [tag for tag in previous_tags if tag not in value]
+            user_added = [
+                tag for tag in previous.get("manual_tags_added", []) if tag not in removed
+            ]
+            user_added.extend(tag for tag in added if tag not in user_added)
+            user_removed = [
+                tag for tag in previous.get("manual_tags_removed", []) if tag not in added
+            ]
+            user_removed.extend(tag for tag in removed if tag not in user_removed)
+            wanted = [tag for tag in new.get(key, []) if tag not in user_removed] + user_added
+            merged[key] = [tag for tag in value if tag in wanted]
+            merged[key].extend(tag for tag in wanted if tag not in merged[key])
+            for field, tags in (
+                ("manual_tags_added", user_added),
+                ("manual_tags_removed", user_removed),
+                ("note_tags", merged[key]),
+            ):
+                # An unchanged generated list does not need a separate snapshot.
+                default = new.get(key, []) if field == "note_tags" else []
+                if tags != default:
+                    generated[field] = tags
+        elif value == prior:
+            if updated is _MISSING:
+                merged.pop(key, None)
+            else:
+                merged[key] = updated
+        else:
+            locked.add(key)
+    if locked:
+        generated["manual_fields"] = sorted(locked)
+    return merged
+
+
+def _merge_note(path: Path, previous: dict | None, generated: dict, block: str) -> str:
+    meta = generated["metadata"]
+    if not path.exists():
+        return f"{_yaml(meta)}\n\n{block}\n"
+    if previous is None:
+        raise ValueError(f"Refusing to overwrite unmanaged catalog note: {path}")
+    # Keep unrelated prose bytes and existing YAML formatting when fields do not change.
+    text = path.read_bytes().decode("utf-8")
+    newline = "\r\n" if "\r\n" in text else "\n"
+    normalized = text.replace("\r\n", "\n")
+    header = _YAML.match(normalized)
+    if header is None:
+        return text
+    current = frontmatter.loads(header[0]).metadata
+    new_meta = _merge_metadata(current, previous, generated)
+    body = normalized[header.end() :]
+    matches = list(_BLOCK.finditer(body))
+    if (
+        not previous.get("manual_block", False)
+        and len(matches) == 1
+        and _digest(matches[0][0]) == previous["block_sha256"]
+    ):
+        match = matches[0]
+        body = body[: match.start()] + block + body[match.end() :]
+    else:
+        generated["manual_block"] = True
+    result = (header[0] if new_meta == current else _yaml(new_meta)) + body
+    return text if result == normalized else result.replace("\n", newline)
+
+
+def _check_output_path(path: Path, root: Path) -> None:
+    # Refuse aliases inside the catalog tree, including Windows junctions.
+    while path != root:
+        if path.is_symlink() or getattr(path, "is_junction", lambda: False)():
+            raise ValueError(f"Refusing aliased catalog output: {path}")
+        path = path.parent
+
+
+def _atomic_write(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(dir=path.parent, delete=False) as out:
+        temporary = Path(out.name)
+        try:
+            out.write(data)
+            out.close()
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def write_catalog(
+    vault_root: Path,
+    *,
+    items: Iterable[CatalogItem],
+    sets: Iterable[CatalogSet] = (),
+    dry_run: bool = False,
+) -> list[Path]:
+    """Reconcile current records and return only paths that changed (or would).
+
+    Filenames depend only on IDs. Existing user-added fields, links, and tags
+    survive. An unchanged generated field or body block is refreshed; an edited
+    field or block stays with the user. Full manifests always reflect the input.
+    The method never prunes notes or writes outside the reserved catalog tree.
+    """
+    root = Path(vault_root)
+    catalog = root / "catalog"
+    by_item: dict[str, CatalogItem] = {}
+    by_set: dict[str, CatalogSet] = {}
+    members: dict[str, list[CatalogItem]] = defaultdict(list)
+    for record_set in sets:
+        _check_id(record_set.id)
+        if record_set.id in by_set:
+            raise ValueError(f"Duplicate catalog set id: {record_set.id}")
+        by_set[record_set.id] = record_set
+    for item in items:
+        _check_id(item.id)
+        if item.id in by_item:
+            raise ValueError(f"Duplicate catalog item id: {item.id}")
+        by_item[item.id] = item
+        if item.set_id is not None:
+            if item.set_id not in by_set:
+                raise ValueError(f"Unknown set id for {item.id}: {item.set_id}")
+            members[item.set_id].append(item)
+    changes: dict[Path, bytes] = {}
+    pending_updates: dict[Path, tuple[Path, bytes]] = {}
+
+    def schedule(
+        record: CatalogItem | CatalogSet, kind: str, extra: dict, lines: list[str]
+    ) -> None:
+        manifest_name = f"{kind}-{record.id}.json"
+        manifest = catalog / "manifests" / manifest_name
+        note = catalog / f"{kind}s" / f"{record.id}.md"
+        for path in (manifest, note):
+            _check_output_path(path, root)
+        metadata = {
+            "id": record.id,
+            "kind": kind,
+            "manifest": f"[[catalog/manifests/{manifest_name}]]",
+            **extra,
+        }
+        if record.creator_link:
+            metadata["creator"] = record.creator_link
+        block = _block(record.title, lines, manifest_name)
+        previous = None
+        if manifest.exists():
+            prior = json.loads(manifest.read_bytes())
+            if prior["schema_version"] != 1 or prior["id"] != record.id or prior["kind"] != kind:
+                raise ValueError(f"Unexpected catalog manifest schema or identity: {manifest}")
+            previous = prior["generated"]
+            if "pending_note" in prior and note.exists():
+                pending = prior["pending_note"]
+                actual = hashlib.sha256(note.read_bytes()).hexdigest()
+                if actual == pending["before"]:
+                    previous = pending["previous_generated"]
+                elif actual != pending["after"]:
+                    raise ValueError(
+                        f"Note changed during an interrupted catalog update. Review {note} and {manifest}."
+                    )
+        detail = {
+            "schema_version": 1,
+            "kind": kind,
+            **asdict(record),
+            "generated": {"metadata": metadata, "block_sha256": _digest(block)},
+        }
+        if kind == "set":
+            detail["item_ids"] = [item.id for item in members[record.id]]
+        note_data = _merge_note(note, previous, detail["generated"], block).encode("utf-8")
+        manifest_data = (
+            json.dumps(detail, allow_nan=False, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+        ).encode("utf-8")
+        # A first note needs its ownership record on disk before it becomes visible.
+        outputs = [(note, note_data), (manifest, manifest_data)]
+        if previous is None:
+            outputs.reverse()
+        for path, payload in outputs:
+            if not path.exists() or path.read_bytes() != payload:
+                changes[path] = payload
+        if previous is not None and note.exists() and note in changes and manifest in changes:
+            # Record both baselines before replacing an existing note. A retry can
+            # then distinguish the old/new generated content from a human edit.
+            pending_detail = {
+                **detail,
+                "pending_note": {
+                    "before": hashlib.sha256(note.read_bytes()).hexdigest(),
+                    "after": hashlib.sha256(note_data).hexdigest(),
+                    "previous_generated": previous,
+                },
+            }
+            pending_updates[note] = (
+                manifest,
+                json.dumps(pending_detail, ensure_ascii=False).encode("utf-8"),
+            )
+
+    for item in sorted(by_item.values(), key=lambda item: item.id):
+        catalog_set = by_set.get(item.set_id) if item.set_id is not None else None
+        schedule(item, "item", _item_metadata(item, catalog_set), _item_summary(item, catalog_set))
+    for record_set in sorted(by_set.values(), key=lambda record: record.id):
+        members[record_set.id].sort(key=lambda item: item.id)
+        lines = [
+            f"- [{_text(item.title)}](../items/{item.id}.md)" for item in members[record_set.id]
+        ]
+        if lines:
+            lines.append("")
+        schedule(record_set, "set", {}, lines)
+    if not dry_run:
+        for path, payload in changes.items():
+            if path in pending_updates:
+                manifest, recovery = pending_updates[path]
+                _atomic_write(manifest, recovery)
+            _atomic_write(path, payload)
+    return list(changes)
