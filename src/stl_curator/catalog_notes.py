@@ -44,12 +44,15 @@ class CatalogPose:
     name: str
     description: str | None = None
     preview: str | None = None
+    pieces: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class CatalogBuild:
     name: str
     part_count: int | None = None
+    pieces: tuple[str, ...] = ()
+    pose: str | None = None
 
 
 @dataclass(frozen=True)
@@ -64,6 +67,8 @@ class CatalogItem:
     configurations: tuple[CatalogBuild, ...] = ()
     preview: str | None = None
     description: str | None = None
+    mmf_url: str | None = None
+    folder_uri: str | None = None
 
 
 @dataclass(frozen=True)
@@ -126,6 +131,12 @@ def _item_metadata(item: CatalogItem, catalog_set: CatalogSet | None) -> dict:
         _check_relative_path(entry.relative_path)
         if entry.support in _SUPPORT:
             tags.add(entry.support)
+            if (
+                item.folder_uri
+                and entry.support == "supported"
+                and entry.format in {"lys", "chitubox", "ctb"}
+            ):
+                tags.add("supported/lychee" if entry.format == "lys" else "supported/chitubox")
         elif entry.support is not None:
             raise ValueError(f"Invalid support evidence: {entry.support!r}")
 
@@ -145,6 +156,8 @@ def _item_metadata(item: CatalogItem, catalog_set: CatalogSet | None) -> dict:
         ):
             raise ValueError(f"Invalid semantic tag: {tag!r}")
         tags.add(tag)
+    if item.mmf_url:
+        fields["mmf"] = item.mmf_url
     fields["tags"] = sorted(tags)
     if catalog_set:
         fields["set"] = f"[[catalog/sets/{catalog_set.id}]]"
@@ -164,6 +177,32 @@ def _block(title: str, lines: list[str], manifest_name: str) -> str:
     )
 
 
+def valid_mmf_link(value: object) -> bool:
+    """Return whether this is an HTTPS link on the MyMiniFactory host."""
+    return isinstance(value, str) and bool(
+        re.fullmatch(r"https://(?:www\.)?myminifactory\.com/[A-Za-z0-9/%_.~?&=+-]+", value)
+    )
+
+
+def _review_header(meta: dict, folder_uri: str) -> list[str]:
+    lines = []
+    creator = meta.get("creator")
+    if isinstance(creator, str) and creator.strip():
+        lines.extend([f"**Creator** \u00b7 {_text(creator)}", ""])
+    tags = meta.get("tags", [])
+    if isinstance(tags, list):
+        visible = " ".join(
+            f"#{tag}" for tag in tags if isinstance(tag, str) and _TAG.fullmatch(tag)
+        )
+        if visible:
+            lines.extend([visible, ""])
+    links = [f"[Open files](<{folder_uri}>)"]
+    if valid_mmf_link(meta.get("mmf")):
+        links.append(f"[MyMiniFactory](<{meta['mmf']}>)")
+    lines.extend([" \u00b7 ".join(links), ""])
+    return lines
+
+
 def _item_summary(item: CatalogItem, catalog_set: CatalogSet | None) -> list[str]:
     lines: list[str] = []
     if item.description:
@@ -174,7 +213,9 @@ def _item_summary(item: CatalogItem, catalog_set: CatalogSet | None) -> list[str
     if catalog_set:
         lines.extend([f"Set: [{_text(catalog_set.title)}](../sets/{catalog_set.id}.md)", ""])
     builds = [
-        b for b in item.configurations if b.name != "Default" and not b.name.startswith("Pose ")
+        b
+        for b in item.configurations
+        if not b.pose and (b.pieces or (b.name != "Default" and not b.name.startswith("Pose ")))
     ]
     if builds:
         lines.extend(["## Builds", ""])
@@ -183,11 +224,27 @@ def _item_summary(item: CatalogItem, catalog_set: CatalogSet | None) -> list[str
             detail = (
                 "parts unknown" if count is None else f"{count} part" + ("" if count == 1 else "s")
             )
+            if build.pieces:
+                suffix = f" \u2014 {detail}" if count is not None else ""
+                lines.extend([f"### {_text(build.name)}{suffix}", "", *build.pieces, ""])
+                continue
             lines.append(f"- {_text(build.name)} — {detail}")
         lines.append("")
     if item.poses:
         lines.extend(["## Poses", ""])
         for pose in item.poses:
+            if pose.pieces:
+                lines.extend(
+                    [
+                        f"### {_text(pose.name)}",
+                        "",
+                        *_preview_lines(pose.preview),
+                        "",
+                        *pose.pieces,
+                        "",
+                    ]
+                )
+                continue
             description = f": {_text(pose.description)}" if pose.description else ""
             lines.append(f"- {_text(pose.name)}{description}")
             lines.extend(f"  {line}" for line in _preview_lines(pose.preview))
@@ -252,7 +309,9 @@ def _merge_metadata(current: dict, previous: dict, generated: dict) -> dict:
     return merged
 
 
-def _merge_note(path: Path, previous: dict | None, generated: dict, block: str) -> str:
+def _merge_note(
+    path: Path, previous: dict | None, generated: dict, block: str, folder_uri: str | None = None
+) -> str:
     meta = generated["metadata"]
     if not path.exists():
         return f"{_yaml(meta)}\n\n{block}\n"
@@ -267,6 +326,11 @@ def _merge_note(path: Path, previous: dict | None, generated: dict, block: str) 
         return text
     current = frontmatter.loads(header[0]).metadata
     new_meta = _merge_metadata(current, previous, generated)
+    if folder_uri and new_meta != meta:
+        original_header = "\n".join(_review_header(meta, folder_uri))
+        effective_header = "\n".join(_review_header(new_meta, folder_uri))
+        block = block.replace(original_header, effective_header, 1)
+        generated["block_sha256"] = _digest(block)
     body = normalized[header.end() :]
     matches = list(_BLOCK.finditer(body))
     if (
@@ -354,6 +418,9 @@ def write_catalog(
         }
         if record.creator_link:
             metadata["creator"] = record.creator_link
+        folder_uri = record.folder_uri if isinstance(record, CatalogItem) else None
+        if folder_uri:
+            lines = _review_header(metadata, folder_uri) + lines
         block = _block(record.title, lines, manifest_name)
         previous = None
         if manifest.exists():
@@ -370,15 +437,24 @@ def write_catalog(
                     raise ValueError(
                         f"Note changed during an interrupted catalog update. Review {note} and {manifest}."
                     )
-        detail = {
+        detail: dict = {
             "schema_version": 1,
             "kind": kind,
             **asdict(record),
             "generated": {"metadata": metadata, "block_sha256": _digest(block)},
         }
+        # Display links are mount-specific. Keep relative file evidence canonical.
+        if kind == "item":
+            detail.pop("folder_uri")
+            for part in [*detail["configurations"], *detail["poses"]]:
+                part.pop("pieces")
+                if part.get("pose") is None:
+                    part.pop("pose", None)
         if kind == "set":
             detail["item_ids"] = [item.id for item in members[record.id]]
-        note_data = _merge_note(note, previous, detail["generated"], block).encode("utf-8")
+        note_data = _merge_note(note, previous, detail["generated"], block, folder_uri).encode(
+            "utf-8"
+        )
         manifest_data = (
             json.dumps(detail, allow_nan=False, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
         ).encode("utf-8")

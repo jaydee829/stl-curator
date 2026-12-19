@@ -6,7 +6,7 @@ from collections import defaultdict
 from pathlib import PurePosixPath
 
 from stl_curator.catalog_inventory import _id
-from stl_curator.catalog_notes import _check_relative_path, _text
+from stl_curator.catalog_notes import _check_relative_path, _text, valid_mmf_link
 
 
 def _label(row: dict, field: str) -> str:
@@ -26,6 +26,87 @@ def _rows(row: dict, field: str, unique: str) -> list[dict]:
     return values
 
 
+def _release_items(inventory: dict, items: list[dict]) -> list[str]:
+    """Release only complete automatic records to their explicit successor."""
+    automatic = {item["id"]: item for item in inventory["items"]}
+    removed: set[str] = set()
+    for item in items:
+        replacements = item.get("replace_items", [])
+        if not isinstance(replacements, list) or not all(isinstance(v, str) for v in replacements):
+            raise ValueError("Expected an array of item IDs in replace_items.")
+        if not replacements:
+            continue
+        requested = {
+            _label(f, "path")
+            for build in _rows(item, "builds", "name")
+            for part in _rows(build, "parts", "name")
+            for f in _rows(part, "files", "path")
+        }
+        for old_id in replacements:
+            if old_id in removed or old_id not in automatic:
+                return ["Conflicting or stale replacement item"]
+            old = automatic[old_id]
+            models = [f for c in old["choices"] for part in c["parts"] for f in part["files"]]
+            if not all(f["path"] in requested for f in models):
+                return [f"Incomplete assignment of {old['title']}"]
+            removed.add(old_id)
+            sidecars = old["sidecars"] + [f for c in old["choices"] for f in c["sidecars"]]
+            for record in models + sidecars:
+                inventory["review"].append(
+                    {
+                        "source_id": old["source_id"],
+                        "path": record["path"],
+                        "files": [record],
+                        "reason": "reassigned_item_sidecar",
+                    }
+                )
+    if not removed:
+        return []
+    inventory["items"] = [row for k, row in automatic.items() if k not in removed]
+    retained = []
+    for group in inventory["sets"]:
+        group["item_ids"] = [k for k in group["item_ids"] if k not in removed]
+        if group["item_ids"]:
+            retained.append(group)
+        else:
+            for f in group["sidecars"]:
+                inventory["review"].append(
+                    {
+                        "source_id": group["source_ids"][0],
+                        "path": f["path"],
+                        "files": [f],
+                        "reason": "former_set_sidecar",
+                    }
+                )
+    inventory["sets"] = retained
+    return []
+
+
+def _preview(
+    row: dict, role: str, directory: str, images: dict, claims: set[str], errors: list[str]
+) -> list[dict]:
+    evidence = row.get("preview")
+    if evidence is None:
+        return []
+    if not isinstance(evidence, dict) or not evidence:
+        raise ValueError("Expected image evidence for preview.")
+    path = _label(evidence, "path")
+    image = images.get(path)
+    if (
+        path in claims
+        or not PurePosixPath(path).is_relative_to(directory)
+        or not image
+        or any(
+            type(evidence.get(k)) is not int or evidence[k] != image[k]
+            for k in ("size", "mtime_ns")
+        )
+    ):
+        errors.append(f"Conflicting, missing or stale preview: {path}")
+        return []
+    claims.add(path)
+    return [{**image, "preview_role": role}]
+
+
 def apply_decisions(inventory: dict, data: dict, previous_keys: set[str]) -> list[str]:
     """Apply a complete batch only when every claim has fresh, unambiguous evidence."""
     if not isinstance(data, dict) or data.get("schema_version") != 1:
@@ -35,6 +116,11 @@ def apply_decisions(inventory: dict, data: dict, previous_keys: set[str]) -> lis
     items = _rows(data, "items", "key")
     if previous_keys.difference(_label(i, "key") for i in items):
         raise ValueError("A previous reviewed item is missing. Supply the complete decision file.")
+    if errors := _release_items(inventory, items):
+        return errors
+    images = {
+        f["path"]: f for row in inventory["review"] for f in row["files"] if f["kind"] == "image"
+    }
     assigned = {
         f["path"]
         for item in inventory["items"]
@@ -57,10 +143,27 @@ def apply_decisions(inventory: dict, data: dict, previous_keys: set[str]) -> lis
         path = _label(item, "path")
         _check_relative_path(path)
         item_id = _id("reviewed", inventory["store_id"], key)
+        tags = item.get("tags", [])
+        if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
+            raise ValueError("Expected a list of tags.")
+        creator = _label(item, "creator") if "creator" in item else None
+        mmf = _label(item, "mmf_url") if "mmf_url" in item else None
+        if mmf and not valid_mmf_link(mmf):
+            raise ValueError("Invalid MyMiniFactory link.")
         choices = []
+        pose_names: set[str] = set()
         sources = set()
         for build in _rows(item, "builds", "name"):
             name = _label(build, "name")
+            pose = _label(build, "pose") if "pose" in build else None
+            if pose:
+                if pose in pose_names:
+                    raise ValueError("Duplicate pose name.")
+                pose_names.add(pose)
+            elif "preview" in build:
+                raise ValueError("A build preview requires a named pose.")
+            if type(build.get("complete", True)) is not bool:
+                raise ValueError("Expected a boolean for complete.")
             choice_id = _id("choice", item_id, name)
             parts = []
             for part in _rows(build, "parts", "name"):
@@ -87,7 +190,7 @@ def apply_decisions(inventory: dict, data: dict, previous_keys: set[str]) -> lis
                     ):
                         errors.append(f"Changed or incomplete evidence for {relative}")
                         continue
-                    support = file.get("support", "unknown")
+                    support = file.get("support", record.get("support", "unknown"))
                     if support not in ("unknown", "supported", "unsupported"):
                         raise ValueError(f"Invalid support label for {relative}")
                     variants.append({**record, "support": support})
@@ -99,12 +202,12 @@ def apply_decisions(inventory: dict, data: dict, previous_keys: set[str]) -> lis
                 {
                     "id": choice_id,
                     "title": name,
-                    "kind": "build",
-                    "pose": None,
+                    "kind": "pose" if pose else "build",
+                    "pose": pose,
                     "build": name,
                     "parts": parts,
-                    "part_count": len(parts),
-                    "sidecars": [],
+                    "part_count": len(parts) if build.get("complete", True) else None,
+                    "sidecars": _preview(build, "pose", path, images, claims, errors),
                     "evidence": ["reviewed_assignment"],
                 }
             )
@@ -116,7 +219,11 @@ def apply_decisions(inventory: dict, data: dict, previous_keys: set[str]) -> lis
                 "source_ids": sorted(sources),
                 "set_id": None,
                 "choices": choices,
-                "sidecars": [],
+                "sidecars": _preview(item, "item", path, images, claims, errors),
+                "creator": creator,
+                "mmf_url": mmf,
+                "tags": tags,
+                "replace_items": item.get("replace_items", []),
                 "decision_key": key,
                 "reason": _label(item, "reason"),
                 "evidence": ["reviewed_assignment"],

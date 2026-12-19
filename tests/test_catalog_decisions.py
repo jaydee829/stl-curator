@@ -133,3 +133,47 @@ def test_review_preserves_unmanaged_feedback_across_success_and_conflict(tmp_pat
     assert (
         "Personal notes" in text and "Additional feedback" in text and "Publication paused" in text
     )
+
+
+def test_partial_build_links_pieces_without_claiming_total(tmp_path: Path) -> None:
+    args, data, output = _pilot(tmp_path)
+    item = data["items"][0]
+    item["builds"][0]["complete"] = False
+    _run(args, data)
+    (note,) = (output / "items").glob("*.md")
+    text = note.read_text(encoding="utf8")
+    assert "### Two cuts" in text and "Panel_Left_supported.stl" in text
+    assert "parts unknown" not in text and "parts/2" not in text
+
+
+def test_removed_frontmatter_tag_stays_out_of_visible_tags(tmp_path: Path) -> None:
+    args, data, output = _pilot(tmp_path)
+    data["items"][0]["tags"] = ["arch"]
+    _run(args, data)
+    (note,) = (output / "items").glob("*.md")
+    text = note.read_text(encoding="utf8")
+    assert "#arch" in text
+    note.write_text(text.replace("- arch\n", ""), encoding="utf8")
+    _run(args, data)
+    _run(args, data)
+    assert "#arch" not in note.read_text(encoding="utf8")
+
+
+def test_manual_attribution_overrides_visible_creator_and_mmf(tmp_path: Path) -> None:
+    args, data, output = _pilot(tmp_path)
+    data["items"][0].update(
+        creator="First Studio", mmf_url="https://www.myminifactory.com/object/one"
+    )
+    _run(args, data)
+    (note,) = (output / "items").glob("*.md")
+    text = note.read_text(encoding="utf8")
+    note.write_text(
+        text.replace("First Studio", "Correct Studio", 1).replace("/object/one", "/object/two", 1),
+        encoding="utf8",
+    )
+    _run(args, data)
+    _run(args, data)
+    updated = note.read_text(encoding="utf8")
+    assert updated.count("Correct Studio") == 2
+    assert updated.count("/object/two") == 2
+    assert "First Studio" not in updated and "/object/one" not in updated

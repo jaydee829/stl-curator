@@ -23,6 +23,7 @@ from stl_curator.catalog_notes import (
     CatalogItem,
     CatalogPose,
     CatalogSet,
+    _text,
     write_catalog,
 )
 from stl_curator.catalog_previews import PreviewCandidate, select_previews, stage_preview
@@ -118,20 +119,38 @@ def _item_record(
     for choice in row["choices"]:
         if choice.get("pose"):
             pose_rows.setdefault(choice["pose"], []).append(choice)
+    reviewed = "decision_key" in row
+    source_root = source_root.absolute()
     builds = []
     for choice in row["choices"]:
-        builds.append(CatalogBuild(choice["title"], choice.get("part_count")))
+        pieces = []
         for part in choice["parts"]:
+            links = []
             for f in part["files"]:
                 if f["kind"] not in {"mesh", "slicer_project"}:
                     continue
                 support = f.get("support")
+                if reviewed:
+                    label = f["format"].upper()
+                    if support in {"supported", "unsupported"}:
+                        label += f" ({support})"
+                    links.append(f"[{label}](<{(source_root / f['path']).as_uri()}>)")
                 files[f["path"]] = CatalogFile(
                     f["path"],
                     format=f.get("format"),
                     support=support if support in {"supported", "unsupported"} else None,
                     facts={"part_id": part["id"], "choice_id": choice["id"]},
                 )
+            if links:
+                pieces.append(f"- **{_text(part['title'])}** · " + " · ".join(links))
+        builds.append(
+            CatalogBuild(
+                choice["title"],
+                choice.get("part_count"),
+                tuple(pieces),
+                choice.get("pose") if reviewed else None,
+            )
+        )
     previews = None
     if cache:
         previews = select_previews(
@@ -166,14 +185,22 @@ def _item_record(
             if previews and (found := previews.poses.get(choice["id"]))
         }
         candidate = next(iter(candidates.values())) if len(candidates) == 1 else None
-        poses.append(CatalogPose(f"Pose {label}", preview=preview(candidate)))
+        pieces = next((b.pieces for b in builds if b.pose == label), ())
+        poses.append(
+            CatalogPose(
+                label if reviewed else f"Pose {label}", preview=preview(candidate), pieces=pieces
+            )
+        )
     return (
         CatalogItem(
             row["id"],
             row["title"],
             tuple(files.values()),
             set_id=row.get("set_id"),
-            semantic_tags=_size_tags(row["title"]),
+            semantic_tags=tuple(row.get("tags", [])) or _size_tags(row["title"]),
+            creator_link=row.get("creator"),
+            mmf_url=row.get("mmf_url"),
+            folder_uri=(source_root / row["path"]).as_uri() if reviewed else None,
             poses=tuple(poses),
             configurations=tuple(builds),
             preview=cover,
@@ -268,7 +295,18 @@ def run_catalog(
     )
     _write_report(inventory_path, json.dumps(inventory, indent=2) + "\n", replace=True)
 
-    _write_review(review_path, review_report(inventory, errors))
+    report = review_report(inventory, errors)
+    former = [
+        old
+        for row in inventory["items"]
+        for old in row.get("replace_items", [])
+        if (vault / "catalog" / "items" / f"{old}.md").is_file()
+    ]
+    if former:
+        report += "\n## Previous item notes\n\n" + "".join(
+            f"- [Prior note {i}](items/{old}.md)\n" for i, old in enumerate(former, 1)
+        )
+    _write_review(review_path, report)
 
     def entry(record: dict, folder: str) -> str:
         title = re.sub(r"([\\`*_{}\[\]()<>#!|])", r"\\\1", " ".join(record["title"].split()))
