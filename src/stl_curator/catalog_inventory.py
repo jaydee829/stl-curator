@@ -305,6 +305,36 @@ def _plain_label(base: tuple[str, ...]) -> bool:
     return bool(base and _key(base)[0] not in _GENERIC and any(not t.isdecimal() for t in base))
 
 
+def _numbered_pairs(entries: list[tuple[dict, _Name]]) -> dict[str, _Name]:
+    """Require repeated body/base mesh pairs before interpreting a number as an item."""
+    parts: dict[tuple[str, ...], set[str]] = defaultdict(set)
+    candidates: dict[str, _Name] = {}
+    for record, name in entries:
+        if name.conflict or name.part or name.build or name.pose:
+            continue
+        tokens = name.base
+        if tokens and tokens[0].casefold() in {"lys", "stl"}:
+            if tokens[0].casefold() != record["format"] or name.support != "supported":
+                continue
+            tokens = tokens[1:]
+        if len(tokens) < 3 or not tokens[-2].isdecimal() or not _plain_label(tokens[:-2]):
+            continue
+        part = tokens[-1].casefold()
+        if part not in {"base", "body"}:
+            continue
+        base = tokens[:-1]
+        candidates[record["path"]] = _Name(base, part=part, support=name.support)
+        if record["kind"] == "mesh":
+            parts[_key(base)].add(part)
+    complete = {base for base, labels in parts.items() if labels == {"base", "body"}}
+    counts = Counter(base[:-1] for base in complete)
+    return {
+        path: name
+        for path, name in candidates.items()
+        if _key(name.base) in complete and counts[_key(name.base[:-1])] >= 2
+    }
+
+
 def _group_meshes(
     files: list[dict], source_id: str, store_id: str
 ) -> tuple[list[dict], list[dict]]:
@@ -317,6 +347,8 @@ def _group_meshes(
     items = []
     for directory, entries in sorted(layouts.items()):
         anchor = _tokens(directory.name)
+        paired = _numbered_pairs(entries)
+        entries = [(record, paired.get(record["path"], name)) for record, name in entries]
         # Exact folder match (or a part and no conflicting sibling item) anchors
         # an item; otherwise use explicit names and choices, not prefix guesses.
         anchor_has_match = any(
@@ -354,7 +386,12 @@ def _group_meshes(
             if name.conflict or not _plain_label(base):
                 unresolved_meshes |= record["kind"] == "mesh"
                 review.append(_review(source_id, record["path"], "unresolved_file_name", [record]))
-            elif folder_anchor and not anchored and _key(base)[: len(anchor)] == _key(anchor):
+            elif (
+                folder_anchor
+                and not anchored
+                and _key(base)[: len(anchor)] == _key(anchor)
+                and record["path"] not in paired
+            ):
                 unresolved_meshes |= record["kind"] == "mesh"
                 review.append(_review(source_id, record["path"], "ambiguous_item_suffix", [record]))
             elif record["kind"] == "slicer_project":
@@ -371,6 +408,19 @@ def _group_meshes(
                 review.append(
                     _review(source_id, record["path"], "ambiguous_shared_directory", [record])
                 )
+
+        # An extra component may belong to just one member of a numbered series.
+        uncertain_pairs = set()
+        if paired:
+            for record, _ in entries:
+                if record["path"] in paired or record["kind"] != "mesh":
+                    continue
+                tokens = _key(_tokens(Path(record["path"]).stem))
+                if tokens and tokens[0] == record["format"]:
+                    tokens = tokens[1:]
+                for index, token in enumerate(tokens):
+                    if token.isdecimal():
+                        uncertain_pairs.add(tokens[: index + 1])
 
         candidate_projects = defaultdict(list)
         for record, name, base_key in projects:
@@ -403,6 +453,9 @@ def _group_meshes(
                     "explicit_part_labels" if any(parts) else "one_logical_part",
                 ]
                 part_count = len(parts)
+                if _file["path"] in paired and base_key in uncertain_pairs:
+                    evidence.append("additional_mesh_with_same_number")
+                    part_count = None
                 if anchored and unresolved_meshes:
                     evidence.append("unresolved_meshes_in_item_folder")
                     part_count = None
@@ -489,7 +542,9 @@ def _group_meshes(
                     "choices": choices,
                     "sidecars": [],
                     "evidence": [
-                        "exact_folder_anchor"
+                        "repeated_numbered_body_base_pairs"
+                        if _file["path"] in paired
+                        else "exact_folder_anchor"
                         if anchored
                         else "exact_base_format_or_support_pair"
                         if len(fingerprints[base_key]) > 1
@@ -558,6 +613,16 @@ def _sidecars(files: list[dict], items: list[dict], sets: list[dict], source_id:
         directory, name = _layout(path.with_stem("_".join(stem) or "preview"))
         local_items = by_parent[directory]
         exact = [item for item in local_items if _key(_tokens(item["title"])) == _key(name.base)]
+        if (
+            not exact
+            and record["kind"] == "image"
+            and len(local_items) == 1
+            and stem
+            and stem[0].isdecimal()
+            and _key(stem) == _key(_tokens(directory.name))
+            and _key(stem[1:]) == _key(_tokens(local_items[0]["title"]))
+        ):
+            exact = local_items
         item = exact[0] if len(exact) == 1 else None
         anchored = (
             len(local_items) == 1
@@ -592,7 +657,18 @@ def _sidecars(files: list[dict], items: list[dict], sets: list[dict], source_id:
                 item["sidecars"].append(record)
         else:
             release = sets_by_path.get(directory)
-            if release is not None:
+            if (
+                release is not None
+                and record["kind"] == "image"
+                and any(
+                    "repeated_numbered_body_base_pairs" in member["evidence"]
+                    for member in local_items
+                )
+            ):
+                review.append(
+                    _review(source_id, record["path"], "unassigned_numbered_preview", [record])
+                )
+            elif release is not None:
                 release["sidecars"].append(record)
             else:
                 review.append(_review(source_id, record["path"], "unassigned_sidecar", [record]))

@@ -50,6 +50,9 @@ This file tracks work history and ticket references.
 - **Notes**: Synthetically tested; [Windows pilot](https://github.com/jaydee829/stl-curator/issues/4)
   determines real-library coverage and whether local embeds render in Obsidian.
 
+### 2026-12-19 - [#6](https://github.com/jaydee829/stl-curator/issues/6) - Reviewed assemblies
+- First slice adds evidence-checked assignments, grouped review notes, and recognition of repeated numbered body/base pairs. See [catalog review](../catalog-review.md).
+
 ## Usage Tips
 
 - Log completed work with a ticket/PR id, date, and link so history stays traceable.
