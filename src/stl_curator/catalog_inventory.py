@@ -409,6 +409,19 @@ def _group_meshes(
                     _review(source_id, record["path"], "ambiguous_shared_directory", [record])
                 )
 
+        # An extra component may belong to just one member of a numbered series.
+        uncertain_pairs = set()
+        if paired:
+            for record, _ in entries:
+                if record["path"] in paired or record["kind"] != "mesh":
+                    continue
+                tokens = _key(_tokens(Path(record["path"]).stem))
+                if tokens and tokens[0] == record["format"]:
+                    tokens = tokens[1:]
+                for index, token in enumerate(tokens):
+                    if token.isdecimal():
+                        uncertain_pairs.add(tokens[: index + 1])
+
         candidate_projects = defaultdict(list)
         for record, name, base_key in projects:
             candidate_projects[(base_key, name.pose, name.build, name.part)].append((record, name))
@@ -440,6 +453,9 @@ def _group_meshes(
                     "explicit_part_labels" if any(parts) else "one_logical_part",
                 ]
                 part_count = len(parts)
+                if _file["path"] in paired and base_key in uncertain_pairs:
+                    evidence.append("additional_mesh_with_same_number")
+                    part_count = None
                 if anchored and unresolved_meshes:
                     evidence.append("unresolved_meshes_in_item_folder")
                     part_count = None
