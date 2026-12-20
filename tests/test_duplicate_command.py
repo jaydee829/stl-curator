@@ -54,3 +54,31 @@ def test_duplicate_report_keeps_release_and_pose_ids_distinct(tmp_path: Path) ->
         != 0
     )
     assert not (vault / "out").exists()
+
+
+def test_main_url_with_pose_ids(tmp_path: Path) -> None:
+    from stl_curator.duplicate_command import read_notes
+
+    folder = tmp_path / "Models"
+    folder.mkdir()
+    (folder / "Hero.md").write_text(
+        "---\nmmf: https://www.myminifactory.com/object/3d-print-hero-11\nmmf_pose_ids: [12]\n---\n"
+    )
+    assert read_notes(tmp_path, {}, [])["Models/Hero"]["mmf_ids"] == [11, 12]
+
+
+def test_preserve_non_stl_manifest_files(tmp_path: Path) -> None:
+    from stl_curator.duplicate_command import read_notes
+
+    folder = tmp_path / "catalog" / "items"
+    folder.mkdir(parents=True)
+    (folder / "Hero.md").write_text("# Hero")
+    manifests = folder.parent / "manifests"
+    manifests.mkdir()
+    files = ["hero.stl", "hero.ply", "base.custom"]
+    (manifests / "hero.json").write_text(
+        json.dumps(
+            {"note_path": "catalog/items/Hero.md", "files": [{"relative_path": p} for p in files]}
+        )
+    )
+    assert read_notes(tmp_path, {}, [])["catalog/items/Hero"]["files"] == sorted(files)

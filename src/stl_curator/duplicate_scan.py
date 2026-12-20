@@ -14,7 +14,7 @@ from .duplicate_geometry import fingerprint, fingerprint_stl_stream
 from .scan import hash_file
 
 MESH = {".stl", ".obj", ".3mf"}
-PRINTABLE = MESH | {".lys", ".chitubox", ".ctb"}
+PRINTABLE = MESH | {".lys", ".chitubox", ".ctb", ".ply"}
 _VERSION = 1
 _MAX_MEMBER = 4 * 1024**3
 

@@ -7,4 +7,3 @@ Use Python 3.11 or newer and run `uv sync --locked`. Run `uv run stl-curator --h
 - [Duplicate review](docs/duplicates.md) covers read-only file, geometry and catalog comparisons.
 - [MyMiniFactory](docs/mmf.md) explains library reconciliation.
 - [Project design](STL_CURATOR_SEED.md) describes the original architecture.
-

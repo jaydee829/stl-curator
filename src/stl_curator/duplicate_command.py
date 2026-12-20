@@ -10,7 +10,7 @@ import typer
 
 from .duplicate_catalog import catalog_groups
 from .duplicate_geometry import geometry_groups
-from .duplicate_scan import PRINTABLE, _walk, index_records, outside, scan
+from .duplicate_scan import _walk, index_records, outside, scan
 from .mmf import _object_id
 
 
@@ -45,8 +45,7 @@ def read_notes(vault: Path, owners: dict[str, str], records: list[dict]) -> dict
                 key = manifest["note_path"].removesuffix(".md")
                 for entry in manifest.get("files", []):
                     p = entry["relative_path"]
-                    if Path(p).suffix.lower() in PRINTABLE:
-                        by_note[key].add(p)
+                    by_note[key].add(p)
             continue
         if not path.endswith(".md") or not (
             path.startswith(("MMF/", "Models/", "Sets/", "catalog/items/", "catalog/sets/"))
@@ -58,7 +57,7 @@ def read_notes(vault: Path, owners: dict[str, str], records: list[dict]) -> dict
         kind = str(post.get("kind", "item"))
         direct = _ids(post.get("mmf_id")) + _ids(post.get("mmf_pose_ids"))
         linked = _object_id(post.get("mmf"))
-        if linked and not direct:
+        if linked:
             direct.append(linked)
         bundles = _ids(post.get("mmf_release_id")) + _ids(post.get("mmf_release_ids"))
         if bundle := _object_id(post.get("mmf_bundle")):

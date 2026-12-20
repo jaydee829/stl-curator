@@ -21,4 +21,3 @@ Open `Review.md` for a summary. `duplicates.json` includes all candidate groups,
 ## Coverage
 
 The scanner skips symlinks and reparse points. It streams binary STLs and handles text STL and OBJ up to 224 MiB through trimesh. Use one worker for large text meshes. Geometry errors preserve exact hashes when possible. The CLI hashes 3MF and slicer projects as files. It reads printable ZIP members directly without extracting files, with binary STL geometry and size limits of 4 GiB per member and 32 GiB total per ZIP. Nested archives, encrypted members and macOS metadata are excluded from member comparison. RAR and 7z containers get whole-file hashes and an explicit member coverage diagnostic. A separate trusted reader can supply equivalent member records to the Python reporting functions.
-
