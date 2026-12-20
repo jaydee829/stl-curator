@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
+from stl_curator.catalog_art import root_image
 from stl_curator.catalog_inventory import _id
 from stl_curator.catalog_notes import _check_relative_path, _text, valid_mmf_link
 
@@ -107,7 +108,62 @@ def _preview(
     return [{**image, "preview_role": role}]
 
 
-def apply_decisions(inventory: dict, data: dict, previous_keys: set[str]) -> list[str]:
+def _reviewed_sets(
+    data: dict, reviewed: list[dict], root: Path | None, previous: set[str], errors: list[str]
+) -> list[dict]:
+    groups = [] if data.get("sets") == [] or "sets" not in data else _rows(data, "sets", "key")
+    if previous.difference(_label(g, "key") for g in groups):
+        raise ValueError("A previous reviewed set is missing. Supply the complete decision file.")
+    available = {row["decision_key"]: row for row in reviewed}
+    claimed: set[str] = set()
+    result = []
+    for group in groups:
+        key = _label(group, "key")
+        identity = _id("reviewed-set", data["store_id"], key)
+        members = group.get("members")
+        if not isinstance(members, list) or not members:
+            raise ValueError("Expected a nonempty list of reviewed set members.")
+        rows = []
+        for member in members:
+            if not isinstance(member, str) or member not in available:
+                raise ValueError("Unknown or duplicate reviewed set member.")
+            row = available.pop(member)
+            row["set_id"] = identity
+            rows.append(row)
+        art = []
+        evidence = group.get("preview")
+        if evidence is not None:
+            if not isinstance(evidence, dict):
+                raise ValueError("Expected set image evidence.")
+            name = _label(evidence, "path")
+            image = root_image(root, name) if root else None
+            if not image or name.casefold() in claimed:
+                errors.append(f"Missing or conflicting root image: {name}")
+            else:
+                claimed.add(name.casefold())
+                art = _preview(group, "set", ".", {name: image}, set(), errors)
+        result.append(
+            {
+                "id": identity,
+                "title": _label(group, "title"),
+                "decision_key": key,
+                "item_ids": [row["id"] for row in rows],
+                "source_ids": sorted({s for row in rows for s in row["source_ids"]}),
+                "sidecars": art,
+                "evidence": ["reviewed_assignment"],
+            }
+        )
+    return result
+
+
+def apply_decisions(
+    inventory: dict,
+    data: dict,
+    previous_keys: set[str],
+    *,
+    root: Path | None = None,
+    previous_sets: set[str] | None = None,
+) -> list[str]:
     """Apply a complete batch only when every claim has fresh, unambiguous evidence."""
     if not isinstance(data, dict) or data.get("schema_version") != 1:
         raise ValueError("Expected a version 1 catalog decision file.")
@@ -229,8 +285,10 @@ def apply_decisions(inventory: dict, data: dict, previous_keys: set[str]) -> lis
                 "evidence": ["reviewed_assignment"],
             }
         )
+    groups = _reviewed_sets(data, reviewed, root, previous_sets or set(), errors)
     if errors:
         return errors
+    inventory["sets"].extend(groups)
     remaining = []
     for row in inventory["review"]:
         files = [f for f in row["files"] if f["path"] not in claims]
