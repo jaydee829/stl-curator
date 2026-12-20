@@ -57,3 +57,20 @@ def test_resuming_interrupted_cache(tmp_path: Path) -> None:
     (root / "second.lys").write_bytes(b"two")
     assert len(scan(root, cache)) == 2
     assert scan(root, cache)[0] == first[0]
+
+
+def test_resume_when_first_file_was_interrupted(tmp_path: Path) -> None:
+    root = tmp_path / "store"
+    root.mkdir()
+    (root / "one.lys").write_bytes(b"hello")
+    cache = tmp_path / "scan.jsonl"
+    first = scan(root, cache)
+    raw = cache.read_bytes()
+    cache.write_bytes(raw[: raw.index(b'"path"') + 6])
+    assert scan(root, cache) == first
+    assert scan(root, cache, refresh=True) == first
+    unrelated = tmp_path / "other.jsonl"
+    unrelated.write_bytes(b'{"path":')
+    with pytest.raises(ValueError):
+        scan(root, unrelated)
+    assert unrelated.read_bytes() == b'{"path":'

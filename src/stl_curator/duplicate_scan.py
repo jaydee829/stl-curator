@@ -16,6 +16,7 @@ from .scan import hash_file
 MESH = {".stl", ".obj", ".3mf"}
 PRINTABLE = MESH | {".lys", ".chitubox", ".ctb", ".ply"}
 _VERSION = 1
+_HEADER = {"stl_curator_duplicate_cache": _VERSION}
 _MAX_MEMBER = 4 * 1024**3
 
 
@@ -128,15 +129,17 @@ def _one(item: tuple[str, Path, os.stat_result]) -> dict:
 
 def _cached(path: Path) -> dict[str, dict]:
     records = {}
-    if path.exists():
+    if path.exists() and path.stat().st_size:
         with path.open(encoding="utf8") as f:
+            if json.loads(f.readline()) != _HEADER:
+                raise ValueError("Not a duplicate scan cache")
             for line in f:
                 if not line.strip():
                     continue
                 try:
                     r = json.loads(line)
                 except json.JSONDecodeError:
-                    if records and not line.endswith("\n"):
+                    if not line.endswith("\n"):
                         # Discard only the interrupted tail of a recognized cache.
                         with path.open("r+b") as writer:
                             writer.truncate(path.stat().st_size - len(line.encode("utf8")))
@@ -192,6 +195,8 @@ def scan(
     cache.parent.mkdir(exist_ok=True, parents=True)
     if pending:
         with cache.open("a", encoding="utf8") as f, ThreadPoolExecutor(max_workers=workers) as pool:
+            if f.tell() == 0:
+                f.write(json.dumps(_HEADER))
             f.write("\n")
             for r in pool.map(_one, pending):
                 records.append(r)
