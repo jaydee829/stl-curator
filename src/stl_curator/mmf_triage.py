@@ -84,6 +84,7 @@ def triage_candidates(
         if not titles[i] or not creators[i]:
             raise ValueError("Missing title or creator.")
         collision_keys[i] = _collision_key(title)
+        same_title[titles[i]].add(i)
         same_title[collision_keys[i]].add(i)
 
     loose = _paths(loose_files)
@@ -103,7 +104,7 @@ def triage_candidates(
         queue = (
             "loose" if found else "archive" if paths_set and paths_set <= packed.keys() else "other"
         )
-        conflicts = sorted(same_title[collision_keys[i]] - {i})
+        conflicts = sorted((same_title[title] | same_title[collision_keys[i]]) - {i})
         outer = []
         inner = {}
         for path in sorted(paths_set.intersection(packed)):

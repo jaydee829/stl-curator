@@ -88,3 +88,15 @@ def test_ignore_resource_forks_and_metadata_directories() -> None:
     )
     assert not result[1]["loose"]
     assert not result[1]["archive_members"]
+
+
+def test_broader_collision_key_cannot_hide_exact_match() -> None:
+    library = {
+        1: {"title": "Gate | Presupported | Towers", "creator": "A"},
+        2: {"title": "Gate - Presupported - Towers", "creator": "B"},
+        3: {"title": "Gate", "creator": "A"},
+    }
+    result = triage_candidates(library, {1: [], 2: []}, [], {})
+    assert result[1]["collisions"] == [2, 3]
+    assert result[1]["cross_creator"]
+    assert 1 in result[2]["collisions"]
