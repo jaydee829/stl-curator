@@ -7,6 +7,7 @@ import typer
 
 from stl_curator import curation, mmf, mmf_match, mmf_releases
 from stl_curator.config import load_config
+from stl_curator.mmf_snapshot import register as register_snapshot
 from stl_curator.pipeline import ingest as run_ingest
 from stl_curator.pipeline import rebuild_cache as rebuild_cache_fn
 
@@ -15,6 +16,7 @@ curation.register(app)
 mmf.register(app)
 mmf_match.register(app)
 mmf_releases.register(app)
+register_snapshot(app)
 
 
 @app.callback()
