@@ -121,3 +121,35 @@ A separate `Guard - bust` is ambiguous and requires review. Match a single folde
 by name and exact positive integer `pose_count` only when the model already links
 to a unique same-creator set note with the bundle's primary MMF ID. Keep base
 diameters as source evidence. They do not establish scale or creature size.
+
+## Triage candidate paths offline
+
+Feed the full library and a subset of proposed candidate paths to the Python API.
+Use integer listing IDs and POSIX paths relative to the same store. Archive keys
+must come from a successful inventory. The helper reads no files.
+
+```python
+from stl_curator.mmf_triage import triage_candidates
+
+report = triage_candidates(
+    {1: {"title": "Gate", "creator": "Example Studio"}},
+    {1: ["Terrain/City.zip"]},
+    ["Other/Fence.stl"],
+    {"Terrain/City.zip": ["Gate/left.stl"]},
+)
+assert report[1]["archive_members"] == {"Terrain/City.zip": ["Gate/left.stl"]}
+```
+
+Review `loose` matches first, then `archive` (every candidate is an indexed archive),
+then `other`. A loose file or its parent directory takes priority over archive evidence.
+Inspect `collisions` across all listings and `cross_creator` before recording a decision.
+Normalized archive stems appear in `archive_titles`. Member folder names and file stems
+appear independently in `archive_members`. Numeric set qualifiers and series names
+following a support marker may flag collisions without qualifying for exact evidence.
+
+For a complete, bounded LEGAL.txt notice, `legal_credit(text, creators)` recognizes
+the explicit “models & encounters are copyrighted works” attribution against all
+known creator names. It normalizes final Co. and Company, rejects multiple such
+claims or ambiguous creator matches, and declines notices over 65,536 characters.
+Limit decompression before decoding and skip truncated notices. Credits and
+name matches alone establish neither a listing ID nor ownership.

@@ -81,3 +81,4 @@ This file tracks work history and ticket references.
 - [#4](https://github.com/jaydee829/stl-curator/issues/4) and [#6](https://github.com/jaydee829/stl-curator/issues/6) — Added read-only public gallery matching and scoped pose and bundle references. See [MMF](../mmf.md).
 - 2026-12-20 — [#4](https://github.com/jaydee829/stl-curator/issues/4) and [#6](https://github.com/jaydee829/stl-curator/issues/6) — Added creator-specific release inventory matching, scoped ownership and versioned evidence in [MMF](../mmf.md).
 - 2026-12-20 — [#4](https://github.com/jaydee829/stl-curator/issues/4) — Added private [release evaluation](../mmf-evaluation.md) with per-creator precision and coverage.
+- 2026-12-20 — [#4](https://github.com/jaydee829/stl-curator/issues/4) — Added [offline candidate triage](../mmf.md#triage-candidate-paths-offline) with archive evidence and ambiguous listing checks.
