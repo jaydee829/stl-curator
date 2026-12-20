@@ -4,6 +4,7 @@ import csv
 import json
 import re
 from collections import defaultdict
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated
 
@@ -71,9 +72,19 @@ def _library(path: Path) -> dict[int, dict]:
     return listings
 
 
-def _index(vault: Path) -> tuple[dict[int, list[Path]], dict[Path, str]]:
-    references = defaultdict(list)
-    titles = {}
+@dataclass
+class ListingIndex:
+    """Keep exact listing identities separate from references to a larger bundle."""
+
+    references: dict[int, list[Path]] = field(default_factory=lambda: defaultdict(list))
+    bundles: dict[int, list[Path]] = field(default_factory=lambda: defaultdict(list))
+    titles: dict[Path, str] = field(default_factory=dict)
+    notes: dict[Path, dict] = field(default_factory=dict)
+
+
+def listing_index(vault: Path) -> ListingIndex:
+    """Read local and remote notes without changing user-authored metadata."""
+    index = ListingIndex()
     pending = [
         vault / "Models",
         vault / "catalog/items",
@@ -96,7 +107,8 @@ def _index(vault: Path) -> tuple[dict[int, list[Path]], dict[Path, str]]:
             if not path.is_file():
                 raise ValueError(f"Expected ordinary note at {path}")
             post = frontmatter.loads(path.read_text(encoding="utf-8-sig"))
-            titles[path] = str(post.get("title", path.stem))
+            index.titles[path] = str(post.get("title", path.stem))
+            index.notes[path] = post.metadata
             linked = _object_id(post.get("mmf"))
             value = post.get("mmf_id")
             if value is not None:
@@ -105,20 +117,34 @@ def _index(vault: Path) -> tuple[dict[int, list[Path]], dict[Path, str]]:
                 ):
                     raise ValueError(f"Check the MyMiniFactory identity in {path}")
                 linked = int(str(value))
+            poses = post.get("mmf_pose_ids", {})
+            if not isinstance(poses, dict) or any(
+                not re.fullmatch(r"[1-9][0-9]{0,17}", str(i)) for i in poses.values()
+            ):
+                raise ValueError(f"Check mmf_pose_ids in {path}")
+            identities = {int(i) for i in poses.values()}
             if linked:
-                references[linked].append(path)
-    return references, titles
+                identities.add(linked)
+            for identity in identities:
+                index.references[identity].append(path)
+            if bundle := _object_id(post.get("mmf_bundle")):
+                index.bundles[bundle].append(path)
+    return index
 
 
 def _import(library: Path, vault: Path, dry_run: bool) -> None:
     rows = _library(library)
     vault = vault.absolute()
-    references, titles = _index(vault)
+    index = listing_index(vault)
+    references, titles = index.references, index.titles
     folder = vault / "MMF"
     occupied = {p.name.casefold() for p in titles}
     occupied.update(p.name.casefold() for p in vault.glob("*.md"))
     planned = {}
     for identity, meta in rows.items():
+        if identity in index.bundles:
+            paths = ", ".join(p.relative_to(vault).as_posix() for p in index.bundles[identity])
+            typer.echo(f"Bundle reference {identity} · {paths}")
         if identity in references:
             paths = ", ".join(p.relative_to(vault).as_posix() for p in references[identity])
             typer.echo(f"Already referenced {identity} · {paths}")
