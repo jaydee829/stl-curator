@@ -197,15 +197,15 @@ def reconcile(bundle: Path, inventory: dict) -> dict:
     records = data["notes"]
     members = json.loads(records[_MEMBERS]["text"])
     sets = {
-        PurePosixPath(n).stem: {"id": row["id"], "note": n, "members": []}
+        n.removeprefix("Sets/").removesuffix(".md"): {"id": row["id"], "note": n, "members": []}
         for n, row in records.items()
-        if n.startswith("Sets/")
+        if n.startswith("Sets/") and n.endswith(".md")
     }
     items = []
     for member in members["items"]:
         path = "Models/" + member["note"]
         note = records[path]
-        group = sets.get(member["set"])
+        group = sets[member["set"]] if member["set"] else None
         if group:
             group["members"].append(note["id"])
         outside = []

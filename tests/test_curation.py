@@ -242,3 +242,25 @@ def test_mmf_nested_id_and_reserved_set_title(tmp_path: Path) -> None:
     assert result.exit_code == 0, result.output
     (added,) = list((vault / "MMF").glob("*.md"))
     assert added.name != "Forest.md"
+
+
+def test_nested_sets_with_shared_basename_keep_distinct_members(tmp_path: Path) -> None:
+    from stl_curator.curation import reconcile
+
+    root, vault, bundle = fixture(tmp_path)
+    folder = vault / "Sets/Parent"
+    folder.mkdir()
+    (folder / "Forest.md").write_text("[[Scout]]")
+    model = vault / "Models/Scout.md"
+    model.write_bytes(model.read_bytes().replace(b"[[Forest]]", b"[[Parent/Forest]]"))
+    path = vault / "Records/Curated membership.json"
+    data = json.loads(path.read_bytes())
+    data["items"][0]["set"] = "Parent/Forest"
+    path.write_text(json.dumps(data))
+    record(root, vault, bundle)
+    result = reconcile(bundle, json.loads((vault / "Records/Machine inventory.json").read_bytes()))
+    sets = {row["note"]: row for row in result["sets"]}
+    assert len(sets) == 2
+    assert sets["Sets/Forest.md"]["members"] == []
+    assert sets["Sets/Parent/Forest.md"]["members"] == [result["items"][0]["id"]]
+    assert result["items"][0]["set_id"] == sets["Sets/Parent/Forest.md"]["id"]
