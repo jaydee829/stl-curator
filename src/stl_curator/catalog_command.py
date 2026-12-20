@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -10,6 +11,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from stl_curator.catalog_decisions import apply_decisions, review_report
 from stl_curator.catalog_inventory import (
     DEFAULT_STORE_ID,
     INVENTORY_VERSION,
@@ -60,6 +62,24 @@ def _write_report(path: Path, data: str, *, replace: bool) -> None:
     finally:
         if temp is not None:
             temp.unlink(missing_ok=True)
+
+
+_REVIEW_BLOCK = re.compile(
+    r"(?ms)^<!-- catalog:review ([a-f0-9]{64}) -->\n(.*?)^<!-- /catalog:review -->$"
+)
+
+
+def _write_review(path: Path, content: str) -> None:
+    _ordinary_chain(path.absolute())
+    prior = path.read_text(encoding="utf-8") if path.exists() else ""
+    digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
+    block = f"<!-- catalog:review {digest} -->\n{content}<!-- /catalog:review -->"
+    for match in _REVIEW_BLOCK.finditer(prior):
+        if hashlib.sha256(match[2].encode("utf-8")).hexdigest() == match[1]:
+            _write_report(path, prior[: match.start()] + block + prior[match.end() :], replace=True)
+            return
+    # Keep existing feedback, including annotations inside an older generated report.
+    _write_report(path, block + "\n\n" + prior, replace=True)
 
 
 _ITEM_SIZE = re.compile(r"\((tiny|small|medium|large|huge|gigantic)\)", re.IGNORECASE)
@@ -170,6 +190,7 @@ def run_catalog(
     *,
     dry_run: bool,
     store_id: str | None = None,
+    decisions: Path | None = None,
 ) -> dict[str, int]:
     """Build the inventory and optional vault without touching the source collection."""
     input_root = store_root.resolve()
@@ -189,6 +210,7 @@ def run_catalog(
             _ordinary_chain(path.absolute())
     inventory_path = vault / "catalog" / "inventory.json"
     binding_path = inventory_path.with_name("store.json")
+    previous_keys: set[str] = set()
     for existing in (binding_path, inventory_path):
         _ordinary_chain(existing.absolute())
         if not existing.exists():
@@ -204,9 +226,28 @@ def run_catalog(
                 "The vault belongs to another or unidentified logical store. Use a fresh vault."
             )
         store_id = prior_id
+        if existing == inventory_path:
+            previous_keys = {i["decision_key"] for i in prior["items"] if "decision_key" in i}
+    if previous_keys and decisions is None:
+        raise ValueError("Supply --decisions to retain previous reviewed items.")
     inventory = build_catalog_inventory(
         store_root, folders, store_id=DEFAULT_STORE_ID if store_id is None else store_id
     )
+    review_path = inventory_path.with_name("Review.md")
+    errors = []
+    if decisions is not None:
+        _ordinary_chain(decisions.absolute())
+        if decisions.resolve().is_relative_to(input_root) or decisions.resolve().is_relative_to(
+            output / "catalog"
+        ):
+            raise ValueError(
+                "Keep decisions outside the source store and generated catalog folder."
+            )
+        errors = apply_decisions(inventory, json.loads(decisions.read_bytes()), previous_keys)
+        if errors:
+            if not dry_run:
+                _write_review(review_path, review_report(inventory, errors))
+            raise ValueError("Publication paused. " + errors[0])
     summary = {
         "items": len(inventory["items"]),
         "sets": len(inventory["sets"]),
@@ -227,6 +268,8 @@ def run_catalog(
     )
     _write_report(inventory_path, json.dumps(inventory, indent=2) + "\n", replace=True)
 
+    _write_review(review_path, review_report(inventory, errors))
+
     def entry(record: dict, folder: str) -> str:
         title = re.sub(r"([\\`*_{}\[\]()<>#!|])", r"\\\1", " ".join(record["title"].split()))
         return f"- [{title}]({folder}/{record['id']}.md)"
@@ -240,6 +283,8 @@ def run_catalog(
     index += [
         "",
         f"Items: {summary['items']} · Needs review: {summary['needs_review']}",
+        "",
+        "[Review by folder](Review.md)",
         "",
         "[Full inventory and unresolved groups](inventory.json)",
         "",

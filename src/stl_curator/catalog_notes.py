@@ -173,6 +173,18 @@ def _item_summary(item: CatalogItem, catalog_set: CatalogSet | None) -> list[str
         lines.extend([*item_preview, ""])
     if catalog_set:
         lines.extend([f"Set: [{_text(catalog_set.title)}](../sets/{catalog_set.id}.md)", ""])
+    builds = [
+        b for b in item.configurations if b.name != "Default" and not b.name.startswith("Pose ")
+    ]
+    if builds:
+        lines.extend(["## Builds", ""])
+        for build in builds:
+            count = build.part_count
+            detail = (
+                "parts unknown" if count is None else f"{count} part" + ("" if count == 1 else "s")
+            )
+            lines.append(f"- {_text(build.name)} — {detail}")
+        lines.append("")
     if item.poses:
         lines.extend(["## Poses", ""])
         for pose in item.poses:
@@ -397,7 +409,7 @@ def write_catalog(
         catalog_set = by_set.get(item.set_id) if item.set_id is not None else None
         schedule(item, "item", _item_metadata(item, catalog_set), _item_summary(item, catalog_set))
     for record_set in sorted(by_set.values(), key=lambda record: record.id):
-        members[record_set.id].sort(key=lambda item: item.id)
+        members[record_set.id].sort(key=lambda item: (item.title.casefold(), item.id))
         lines = [
             f"- [{_text(item.title)}](../items/{item.id}.md)" for item in members[record_set.id]
         ]
