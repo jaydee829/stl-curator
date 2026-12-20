@@ -174,8 +174,8 @@ assert hits[2][0]["member"] == "Models/Sentry_1.stl"
 Use exact uncompressed byte counts or `None` for rounded, missing or compressed
 sizes. A size conflict is retained for inspection. The comparator keeps pose
 numbers, file extensions and support labels distinct. It compares basenames,
-folds case and space or underscore runs, and ignores a trailing ` (Repaired)`
-before the extension. Pass each archive separately from its members.
+folds case, interword hyphens and space or underscore runs, and ignores a trailing ` (Repaired)`
+before or after the extension. Pass each archive separately from its members.
 
 Each hit records the published part, store path and optional member path.
 `shared_with` lists other supplied IDs with this normalized filename.

@@ -14,10 +14,12 @@ _Key = tuple[str, str]
 def _part(name: str, size: int | None) -> _Key | None:
     if size is not None and (type(size) is not int or size < 0):
         raise ValueError("Supply a nonnegative integer byte count or None.")
+    name = re.sub(r"[\s_]+\(repaired\)$", "", name, flags=re.IGNORECASE)
     path = PurePosixPath(name.replace("\\", "/"))
     if _metadata(path) or not path.suffix or name.endswith(("/", "\\")):
         return None
     stem = re.sub(r"[\s_]+", " ", path.stem.casefold()).strip()
+    stem = re.sub(r"(?<=[^\W_])-(?=[^\W_])", " ", stem)
     stem = stem.removesuffix(" (repaired)").rstrip()
     return (stem, path.suffix.casefold()) if stem else None
 

@@ -67,3 +67,13 @@ def test_display_is_only_rounded_container_evidence() -> None:
     assert display_consistent(96_000_000, "96 MB") is False
     assert display_consistent(96_000_000, "96.0 MB") is None
     assert compare_parts({1: {"Gate.zip": 1024}}, {"Bridge.zip": 1024}, {}) == {1: []}
+
+
+def test_hyphenated_words_and_post_extension_repair_annotation() -> None:
+    listings = {1: {"Guard 4.stl (Repaired)": 5, "Guard With Axe 35Mm.stl": None}}
+    loose = {"Guard_4.stl": 6, "guard-with-axe-35mm.stl": None, "Guard -4.stl": None}
+    hits = compare_parts(listings, loose, {})[1]
+    assert {(h["path"], h["size"]) for h in hits} == {
+        ("Guard_4.stl", "conflict"),
+        ("guard-with-axe-35mm.stl", "unknown"),
+    }
