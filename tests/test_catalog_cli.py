@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import frontmatter
 import pytest
 from typer.testing import CliRunner
 
@@ -107,8 +108,8 @@ def test_catalog_reuses_edited_note_after_widening_and_remount(tmp_path: Path) -
         catalog = destination / "catalog"
         inventory = json.loads((catalog / "inventory.json").read_bytes())
         assert inventory["store_id"] == logical_store
-        (row,) = inventory["items"]
-        filename = f"items/{row['id']}.md"
+        assert len(inventory["items"]) == 1
+        filename = "items/Scout.md"
         assert filename in (catalog / "Index.md").read_text(encoding="utf-8")
         return catalog / filename
 
@@ -120,7 +121,8 @@ def test_catalog_reuses_edited_note_after_widening_and_remount(tmp_path: Path) -
     assert scan(moved, "Studio", "printing", output) == note
     assert list(note.parent.glob("*.md")) == [note]
     assert "My hand edit." in note.read_text(encoding="utf-8")
-    assert scan(moved, "Studio", "other-store", tmp_path / "other-vault").name != note.name
+    other = scan(moved, "Studio", "other-store", tmp_path / "other-vault")
+    assert frontmatter.load(other)["id"] != frontmatter.load(note)["id"]
     captured = {p: p.read_bytes() for p in output.rglob("*") if p.is_file()}
     wrong_store = CliRunner().invoke(
         app,
@@ -298,3 +300,38 @@ def test_catalog_emits_only_explicit_canonical_size_tags(tmp_path: Path) -> None
     assert CliRunner().invoke(app, args).exit_code == 0
     assert "size/large" in note.read_text(encoding="utf-8")
     assert "size/huge" not in note.read_text(encoding="utf-8")
+
+
+def test_renamed_item_keeps_edits_and_navigation(tmp_path: Path) -> None:
+    store, output = _fixture(tmp_path)
+    args = [
+        "catalog",
+        "--store-root",
+        str(store),
+        "--source",
+        "Market Chair",
+        "--vault",
+        str(output),
+    ]
+    runner = CliRunner()
+    assert runner.invoke(app, args).exit_code == 0
+    catalog = output / "catalog"
+    (old,) = (catalog / "items").glob("*.md")
+    assert old.name == "Market Chair.md"
+    renamed = old.rename(old.with_name("Chair #1 (oak).md"))
+    renamed.write_text(renamed.read_text(encoding="utf8") + "\nUser annotation.\n", encoding="utf8")
+    for _ in range(2):
+        result = runner.invoke(app, args)
+        assert result.exit_code == 0, result.output
+        assert not old.exists()
+        assert "items/Chair%20%231%20%28oak%29.md" in (catalog / "Index.md").read_text(
+            encoding="utf8"
+        )
+        text = renamed.read_text(encoding="utf8")
+        assert "User annotation." in text and "title: Market Chair" in text
+        manifest = json.loads(next((catalog / "manifests").glob("item-*.json")).read_bytes())
+        assert manifest["note_path"] == "catalog/items/Chair #1 (oak).md"
+    old.write_bytes(renamed.read_bytes())
+    result = runner.invoke(app, args)
+    assert result.exit_code != 0 and "Duplicate" in result.output
+    assert old.read_bytes() == renamed.read_bytes()

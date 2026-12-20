@@ -58,3 +58,12 @@ HTTPS MyMiniFactory page. Assign `"pose": "Running"` to a build with its body an
 Add a `preview` object with the exact image path, size and mtime_ns evidence to that build
 or to the item for a cover. Use `--preview-cache` to stage the matched images.
 Source links refresh when the drive changes. Leave annotations outside the generated block.
+
+## Naming item notes
+
+The catalog command gives each new item a readable, Windows-safe filename and adds a number
+when a name is already taken. Pose and build headings share that item note. To rename the note
+in Obsidian, keep it directly in `catalog/items` and retain the `id` and `kind` properties.
+Regeneration follows the ID, updates navigation and records the current relative note path in
+the manifest. Existing filenames, including older ID-based names, are retained. Duplicate IDs
+pause the write so you can reconcile the copies.

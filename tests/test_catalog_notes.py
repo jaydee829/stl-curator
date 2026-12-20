@@ -296,3 +296,45 @@ def test_set_browsing_orders_titles_before_opaque_ids(tmp_path: Path) -> None:
     )
     note = (tmp_path / "catalog/sets/kit.md").read_text(encoding="utf-8")
     assert note.index("Scout 01") < note.index("Scout 02")
+
+
+def test_renamed_member_updates_set_link(tmp_path: Path) -> None:
+    item = CatalogItem("figure", "Figure", (), set_id="troop")
+    group = CatalogSet("troop", "Troop")
+    write_catalog(tmp_path, items=[item], sets=[group])
+    folder = tmp_path / "catalog/items"
+    (folder / "figure.md").rename(folder / "Troop member.md")
+    write_catalog(tmp_path, items=[item], sets=[group])
+    assert "../items/Troop%20member.md" in (tmp_path / "catalog/sets/troop.md").read_text(
+        encoding="utf8"
+    )
+    assert not (folder / "figure.md").exists()
+
+
+def test_readable_names_are_safe_and_do_not_take_over_other_notes(tmp_path: Path) -> None:
+    folder = tmp_path / "catalog/items"
+    folder.mkdir(parents=True)
+    private = folder / "My Model.md"
+    private.write_text("Personal")
+    items = [
+        CatalogItem("first", "My Model", ()),
+        CatalogItem("second", "my: Model?", ()),
+        CatalogItem("third", "CON", ()),
+    ]
+    write_catalog(tmp_path, items=items, named_items=True)
+    assert private.read_text() == "Personal"
+    names = [p.name.casefold() for p in folder.iterdir()]
+    assert len(set(names)) == 4 and "con.md" not in names
+    assert all(":" not in n and "?" not in n for n in names)
+    assert write_catalog(tmp_path, items=reversed(items), named_items=True) == []
+
+
+def test_damaged_identity_keeps_edited_file_in_place(tmp_path: Path) -> None:
+    item = CatalogItem("chair", "Chair", ())
+    write_catalog(tmp_path, items=[item], named_items=True)
+    note = tmp_path / "catalog/items/Chair.md"
+    note.write_text("Personal edit without frontmatter")
+    with pytest.raises(ValueError, match="identity"):
+        write_catalog(tmp_path, items=[item], named_items=True)
+    assert list(note.parent.glob("*.md")) == [note]
+    assert note.read_text() == "Personal edit without frontmatter"

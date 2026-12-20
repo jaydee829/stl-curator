@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 from PIL import Image
@@ -30,7 +31,7 @@ def test_reviewed_pose_join_preserves_links_and_rejects_partial_claims(tmp_path:
 
     run()
     original = json.loads((catalog / "inventory.json").read_bytes())
-    first = catalog / "items" / (original["items"][0]["id"] + ".md")
+    first = catalog / "items" / (original["items"][0]["title"] + ".md")
     first.write_text(first.read_text(encoding="utf8") + "\nMy edit.", encoding="utf8")
     builds = []
     for record, label in zip(original["items"], ("Running", "Standing"), strict=True):
@@ -62,7 +63,7 @@ def test_reviewed_pose_join_preserves_links_and_rejects_partial_claims(tmp_path:
     data = {"schema_version": 1, "store_id": "3d-printing", "items": [item]}
     decisions.write_text(json.dumps(data))
     assert run(decisions) == {"items": 1, "sets": 0, "image_embeds": 2, "needs_review": 0}
-    (note,) = (catalog / "items").glob("reviewed-*.md")
+    note = catalog / "items" / "Scouts.md"
     text = note.read_text(encoding="utf8")
     for label in (
         "### Running",
@@ -80,8 +81,8 @@ def test_reviewed_pose_join_preserves_links_and_rejects_partial_claims(tmp_path:
     assert text.count("![Preview]") == 2
     assert "Scout_02" not in text.split("### Running")[1].split("### Standing")[0]
     assert "My edit." in first.read_text(encoding="utf8")
-    assert first.name in (catalog / "Review.md").read_text(encoding="utf8")
-    assert first.name not in (catalog / "Index.md").read_text(encoding="utf8")
+    assert quote(first.name) in (catalog / "Review.md").read_text(encoding="utf8")
+    assert quote(first.name) not in (catalog / "Index.md").read_text(encoding="utf8")
     run(decisions)
     assert note.read_text(encoding="utf8") == text
     item["builds"][0]["parts"].pop()

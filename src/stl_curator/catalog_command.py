@@ -10,6 +10,7 @@ import stat
 from collections.abc import Iterable
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from urllib.parse import quote
 
 from stl_curator.catalog_decisions import apply_decisions, review_report
 from stl_curator.catalog_inventory import (
@@ -24,6 +25,7 @@ from stl_curator.catalog_notes import (
     CatalogPose,
     CatalogSet,
     _text,
+    item_filenames,
     write_catalog,
 )
 from stl_curator.catalog_previews import PreviewCandidate, select_previews, stage_preview
@@ -291,26 +293,30 @@ def run_catalog(
     write_catalog(
         vault,
         items=[item for item, _ in records],
+        named_items=True,
         sets=[CatalogSet(s["id"], s["title"]) for s in inventory["sets"]],
     )
     _write_report(inventory_path, json.dumps(inventory, indent=2) + "\n", replace=True)
 
     report = review_report(inventory, errors)
+    filenames = item_filenames(vault)
     former = [
         old
         for row in inventory["items"]
         for old in row.get("replace_items", [])
-        if (vault / "catalog" / "items" / f"{old}.md").is_file()
+        if old in filenames
     ]
     if former:
         report += "\n## Previous item notes\n\n" + "".join(
-            f"- [Prior note {i}](items/{old}.md)\n" for i, old in enumerate(former, 1)
+            f"- [Prior note {i}](items/{quote(filenames[old])})\n"
+            for i, old in enumerate(former, 1)
         )
     _write_review(review_path, report)
 
     def entry(record: dict, folder: str) -> str:
         title = re.sub(r"([\\`*_{}\[\]()<>#!|])", r"\\\1", " ".join(record["title"].split()))
-        return f"- [{title}]({folder}/{record['id']}.md)"
+        filename = filenames[record["id"]] if folder == "items" else f"{record['id']}.md"
+        return f"- [{title}]({folder}/{quote(filename)})"
 
     index = ["# Browse the catalog", "", "## Sets", ""]
     index += [entry(row, "sets") for row in inventory["sets"]] or ["No sets in this batch."]

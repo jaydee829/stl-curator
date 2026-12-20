@@ -14,7 +14,7 @@ from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path, PurePosixPath
 from tempfile import NamedTemporaryFile
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 import frontmatter
 
@@ -366,16 +366,58 @@ def _atomic_write(path: Path, data: bytes) -> None:
             temporary.unlink(missing_ok=True)
 
 
+def item_filenames(vault_root: Path) -> dict[str, str]:
+    """Find renamed item notes by their stable frontmatter IDs."""
+    directory = vault_root / "catalog" / "items"
+    _check_output_path(directory, vault_root)
+    names: dict[str, str] = {}
+    if not directory.exists():
+        return names
+    for note in directory.iterdir():
+        if note.suffix.lower() != ".md":
+            continue
+        _check_output_path(note, vault_root)
+        if not note.is_file():
+            continue
+        header = _YAML.match(note.read_text(encoding="utf-8-sig"))
+        if header is None:
+            continue
+        metadata = frontmatter.loads(header[0]).metadata
+        identity = metadata.get("id")
+        if metadata.get("kind") != "item":
+            continue
+        if not isinstance(identity, str) or not _ID.fullmatch(identity):
+            raise ValueError(f"Invalid item ID in {note}")
+        if identity in names:
+            raise ValueError(f"Duplicate item ID {identity} in {names[identity]} and {note.name}")
+        names[identity] = note.name
+    return names
+
+
+def _available_filename(title: str, occupied: set[str]) -> str:
+    stem = re.sub(r'[<>:"/\\|?*#\[\]^\x00-\x1f]', " ", title)
+    stem = " ".join(stem.split())[:60].strip(" .") or "Item"
+    if _RESERVED.fullmatch(stem.split(".")[0].rstrip().casefold()):
+        stem = "_" + stem
+    name = f"{stem}.md"
+    number = 2
+    while name.casefold() in occupied:
+        name = f"{stem} ({number}).md"
+        number += 1
+    return name
+
+
 def write_catalog(
     vault_root: Path,
     *,
     items: Iterable[CatalogItem],
     sets: Iterable[CatalogSet] = (),
+    named_items: bool = False,
     dry_run: bool = False,
 ) -> list[Path]:
     """Reconcile current records and return only paths that changed (or would).
 
-    Filenames depend only on IDs. Existing user-added fields, links, and tags
+    Items retain their filenames across renames within catalog/items. Existing user-added fields, links, and tags
     survive. An unchanged generated field or body block is refreshed; an edited
     field or block stays with the user. Full manifests always reflect the input.
     The method never prunes notes or writes outside the reserved catalog tree.
@@ -399,6 +441,20 @@ def write_catalog(
             if item.set_id not in by_set:
                 raise ValueError(f"Unknown set id for {item.id}: {item.set_id}")
             members[item.set_id].append(item)
+    filenames = item_filenames(root)
+    directory = catalog / "items"
+    occupied = {p.name.casefold() for p in directory.iterdir()} if directory.exists() else set()
+    for identity in sorted(by_item):
+        if identity in filenames:
+            continue
+        if named_items:
+            filename = _available_filename(by_item[identity].title, occupied)
+        else:
+            filename = f"{identity}.md"
+            if filename.casefold() in occupied:
+                raise ValueError(f"Refusing to overwrite unmanaged note: {filename}")
+        filenames[identity] = filename
+        occupied.add(filename.casefold())
     changes: dict[Path, bytes] = {}
     pending_updates: dict[Path, tuple[Path, bytes]] = {}
 
@@ -407,12 +463,14 @@ def write_catalog(
     ) -> None:
         manifest_name = f"{kind}-{record.id}.json"
         manifest = catalog / "manifests" / manifest_name
-        note = catalog / f"{kind}s" / f"{record.id}.md"
+        filename = filenames[record.id] if kind == "item" else f"{record.id}.md"
+        note = catalog / f"{kind}s" / filename
         for path in (manifest, note):
             _check_output_path(path, root)
         metadata = {
             "id": record.id,
             "kind": kind,
+            "title": record.title,
             "manifest": f"[[catalog/manifests/{manifest_name}]]",
             **extra,
         }
@@ -427,6 +485,14 @@ def write_catalog(
             prior = json.loads(manifest.read_bytes())
             if prior["schema_version"] != 1 or prior["id"] != record.id or prior["kind"] != kind:
                 raise ValueError(f"Unexpected catalog manifest schema or identity: {manifest}")
+            if kind == "item" and not note.exists():
+                prior_path = prior.get("note_path", f"catalog/items/{record.id}.md")
+                _check_relative_path(prior_path)
+                old_note = root / prior_path
+                if old_note.parent != directory or old_note.exists():
+                    raise ValueError(
+                        f"Cannot confirm item identity for {prior_path}. Restore its id and kind before retrying."
+                    )
             previous = prior["generated"]
             if "pending_note" in prior and note.exists():
                 pending = prior["pending_note"]
@@ -441,6 +507,7 @@ def write_catalog(
             "schema_version": 1,
             "kind": kind,
             **asdict(record),
+            "note_path": note.relative_to(root).as_posix(),
             "generated": {"metadata": metadata, "block_sha256": _digest(block)},
         }
         # Display links are mount-specific. Keep relative file evidence canonical.
@@ -487,7 +554,8 @@ def write_catalog(
     for record_set in sorted(by_set.values(), key=lambda record: record.id):
         members[record_set.id].sort(key=lambda item: (item.title.casefold(), item.id))
         lines = [
-            f"- [{_text(item.title)}](../items/{item.id}.md)" for item in members[record_set.id]
+            f"- [{_text(item.title)}](../items/{quote(filenames[item.id])})"
+            for item in members[record_set.id]
         ]
         if lines:
             lines.append("")
