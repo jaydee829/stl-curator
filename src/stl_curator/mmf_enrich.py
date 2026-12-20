@@ -143,15 +143,26 @@ def enrich(vault: Path, releases: Path, artwork: Path | None, apply: bool) -> No
     links: dict[int, list[str]] = {}
     for identity, row in owned.items():
         refs = index.references.get(identity, [])
+        poses = row["profile"] == "poses"
+        if poses and not refs:
+            typer.echo(f"Review {identity} · missing linked pose set")
+            continue
         if refs:
             page = refs[0]
             note = index.notes[page]
             primary = note.get("mmf_id") or _object_id(note.get("mmf"))
+            if poses:
+                compatible = (
+                    note.get("kind") == "set"
+                    and page.relative_to(vault).as_posix().startswith(("Sets/", "catalog/sets/"))
+                    and note.get("owned", True) is True
+                )
+            else:
+                compatible = note.get("kind") == "release" and note.get("owned") is True
             if (
                 len(refs) != 1
-                or note.get("kind") != "release"
+                or not compatible
                 or str(primary) != str(identity)
-                or note.get("owned") is not True
                 or _creator(note) != _creator(row)
             ):
                 typer.echo(f"Review {identity} · existing identity conflict")
@@ -175,6 +186,12 @@ def enrich(vault: Path, releases: Path, artwork: Path | None, apply: bool) -> No
             or identity not in pages
         ):
             typer.echo(f"Review {name} · {decision['reason']}")
+            continue
+        if (
+            owned[identity]["profile"] == "poses"
+            and decision.get("set_path") != pages[identity].relative_to(vault).as_posix()
+        ):
+            typer.echo(f"Review {name} · inconsistent pose set link")
             continue
         path = vault / name
         note = index.notes[path]
@@ -200,6 +217,9 @@ def enrich(vault: Path, releases: Path, artwork: Path | None, apply: bool) -> No
         links[identity].append(f"- {_link(path, vault)}")
     new = {}
     for identity, path in pages.items():
+        # A pose inventory belongs to a curated set. Never repurpose its content.
+        if owned[identity]["profile"] == "poses":
+            continue
         body = _page(owned[identity], links[identity], covers.get(identity))
         if path in originals:
             if not originals[path].decode("utf-8-sig").replace("\r\n", "\n").startswith(body):

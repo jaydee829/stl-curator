@@ -42,6 +42,11 @@ and preview again before resuming.
   reused at their current paths. Existing pages are never regenerated. A review
   message highlights differences, including new backlinks or cover selections,
   so you can update those pages manually.
+- For the `poses` profile, an owned listing can correspond directly to a curated
+  set. The model's existing `set` link must resolve uniquely to the same
+  creator's set page with the listing's primary ID. A matching model receives
+  a release link to that page. The set page and its artwork remain untouched.
+  Missing, ambiguous or explicitly unowned sets require review.
 - An unambiguous model receives a `release` wikilink, `mmf_release_id`,
   `ownership: owned` and `ownership_source: release`. An existing set, individual
   product or pose link stays intact. Partial or conflicting ownership and

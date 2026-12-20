@@ -131,3 +131,76 @@ def test_changed_after_matching_aborts_before_writes(
     run(tmp_path, "--apply", ok=False)
     assert p.read_bytes() == BODY + b"Manual change"
     assert not (tmp_path / "MMF").exists()
+
+
+def pose_release(
+    root: Path, folder: str = "Sets", link: str = "Patrol", metadata: str = ""
+) -> tuple[Path, Path]:
+    p = prepare(root)
+    p.write_text(
+        f"---\ncreator: Test Studio\nsource_folders: ['Army/Guard']\npose_count: 2\nset: '[[{link}]]'\n---\n# Guard\n",
+        encoding="utf8",
+    )
+    page = root / folder / "Patrol.md"
+    page.parent.mkdir(parents=True, exist_ok=True)
+    page.write_text(
+        f"---\nkind: set\ncreator: Test Studio\nmmf_id: 42\n{metadata}---\n# Handcrafted\n",
+        encoding="utf8",
+    )
+    row = dict(
+        ROW,
+        title="Patrol",
+        profile="poses",
+        entries=["-Guard - 2 poses - 50mm base", "-Wizard - 1 pose - 25mm base", "-Wizard - bust"],
+    )
+    (root / "rows.json").write_text(json.dumps([row]))
+    return p, page
+
+
+@pytest.mark.parametrize(
+    ("folder", "link", "metadata"),
+    [
+        ("Sets", "Patrol", ""),
+        ("Sets", "Sets/Patrol", "owned: true\n"),
+        ("catalog/sets", "catalog/sets/Patrol", ""),
+    ],
+)
+def test_pose_release_reuses_existing_set(
+    tmp_path: Path, folder: str, link: str, metadata: str
+) -> None:
+    model, page = pose_release(tmp_path, folder, link, metadata)
+    old = page.read_bytes()
+    assert "Review" not in run(tmp_path, "--apply")
+    post = frontmatter.load(model)
+    assert post["release"] == f"[[{folder}/Patrol]]" and post["set"] == f"[[{link}]]"
+    assert post["mmf_release_id"] == 42 and post["ownership"] == "owned"
+    assert "0 updates" in run(tmp_path, "--apply")
+    assert not (tmp_path / "MMF").exists() and page.read_bytes() == old
+
+
+@pytest.mark.parametrize(("link", "metadata"), [("Unrelated", ""), ("Patrol", "owned: false\n")])
+def test_pose_release_rejects_conflicting_set(tmp_path: Path, link: str, metadata: str) -> None:
+    model, page = pose_release(tmp_path, link=link, metadata=metadata)
+    old = model.read_bytes(), page.read_bytes()
+    assert "Review" in run(tmp_path, "--apply")
+    assert (model.read_bytes(), page.read_bytes()) == old and not (tmp_path / "MMF").exists()
+
+
+def test_numbered_profile_does_not_reuse_set(tmp_path: Path) -> None:
+    model, page = pose_release(tmp_path)
+    model.write_bytes(BODY)
+    (tmp_path / "rows.json").write_text(json.dumps([ROW]))
+    old = page.read_bytes()
+    assert "Review" in run(tmp_path, "--apply")
+    assert model.read_bytes() == BODY and page.read_bytes() == old
+
+
+def test_missing_or_ambiguous_pose_set_never_creates_a_duplicate(tmp_path: Path) -> None:
+    model, page = pose_release(tmp_path)
+    old = model.read_bytes()
+    page.rename(tmp_path / "Patrol.md")
+    assert "Review" in run(tmp_path, "--apply")
+    assert not (tmp_path / "MMF").exists() and model.read_bytes() == old
+    page.write_bytes((tmp_path / "Patrol.md").read_bytes())
+    assert "Review" in run(tmp_path, "--apply")
+    assert not (tmp_path / "MMF").exists() and model.read_bytes() == old
