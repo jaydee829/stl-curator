@@ -412,10 +412,10 @@ def _group_meshes(
         # An extra component may belong to just one member of a numbered series.
         uncertain_pairs = set()
         if paired:
-            for record, _ in entries:
+            for record, name in entries:
                 if record["path"] in paired or record["kind"] != "mesh":
                     continue
-                tokens = _key(_tokens(Path(record["path"]).stem))
+                tokens = _key(name.base or _tokens(Path(record["path"]).stem))
                 if tokens and tokens[0] == record["format"]:
                     tokens = tokens[1:]
                 for index, token in enumerate(tokens):
