@@ -66,6 +66,10 @@ This file tracks work history and ticket references.
 
 - [#6](https://github.com/jaydee829/stl-curator/issues/6) and [#4](https://github.com/jaydee829/stl-curator/issues/4) — Added reviewed set membership, explicit root artwork evidence, release sheets and one representative image per member as fallback.
 
+### 2026-12-20 — Obsidian release enrichment
+
+- [#4](https://github.com/jaydee829/stl-curator/issues/4) and [#6](https://github.com/jaydee829/stl-curator/issues/6) — Added [preview-first release notes and model linking](../mmf-enrich.md) while preserving user frontmatter and set links.
+
 ### 2026-12-20 — Reviewed edition replay and offline library metadata
 
 - [#6](https://github.com/jaydee829/stl-curator/issues/6) — Added private capture, remount-safe replay, change detection and reconciliation against a bounded inventory. See [curation](../curation.md).
