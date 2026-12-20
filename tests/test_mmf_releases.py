@@ -117,3 +117,27 @@ def test_multiple_distinct_local_folders_are_ambiguous(tmp_path: Path) -> None:
 def test_bad_partial_folder_metadata(tmp_path: Path) -> None:
     model(tmp_path, [ONE], "source_folder: 12\n")
     assert decision(tmp_path, ROW)["status"] == "review"
+
+
+def test_pose_profile_requires_existing_set_and_exact_count(tmp_path: Path) -> None:
+    model(tmp_path, ["Army/Guard"], "pose_count: 2\n")
+    row: dict = dict(ROW, profile="poses", entries=["-Guard - 2 poses - 50mm base", "-King - bust"])
+    assert decision(tmp_path, row)["status"] == "review"
+    folder = tmp_path / "Sets"
+    folder.mkdir()
+    p = folder / "Witches.md"
+    p.write_text("---\nkind: set\ncreator: Test Studio\nmmf_id: 100\n---\n")
+    d = decision(tmp_path, row)
+    assert d["status"] == "matched" and d["evidence"] == [row["entries"][0]]
+    assert (
+        decision(tmp_path, dict(row, entries=["Guard - 1 pose - 50mm base"]))["status"] == "review"
+    )
+    assert decision(tmp_path, dict(row, entries=["Guard - bust"]))["status"] == "review"
+    assert decision(tmp_path, dict(row, entries=row["entries"] * 2))["status"] == "review"
+    model(tmp_path, ["Army/Guard"], "pose_count: true\n")
+    assert (
+        decision(tmp_path, dict(row, entries=["Guard - 1 pose - 25mm base"]))["status"] == "review"
+    )
+    model(tmp_path, ["Army/Guard"], "pose_count: 2\n")
+    (tmp_path / "Models" / p.name).write_text("Ambiguous link")
+    assert decision(tmp_path, row)["status"] == "review"

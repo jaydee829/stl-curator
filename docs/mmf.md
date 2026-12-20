@@ -113,3 +113,11 @@ input releases, relative note paths, evidence, reasons, rule version and confide
 Membership is separate from gallery or product identity. A verified release can
 confer ownership through that release only. It says nothing about an individual
 purchase or current file availability. Neither command writes to the vault.
+
+### Pose-count bundles
+
+Use `profile` set to `poses` for a roster such as `Guard - 2 poses - 50mm base`.
+A separate `Guard - bust` is ambiguous and requires review. Match a single folder
+by name and exact positive integer `pose_count` only when the model already links
+to a unique same-creator set note with the bundle's primary MMF ID. Keep base
+diameters as source evidence. They do not establish scale or creature size.

@@ -9,10 +9,13 @@ import typer
 from yaml import YAMLError
 
 from stl_curator.catalog_command import _ordinary_chain
-from stl_curator.mmf import _object_id, listing_index
+from stl_curator.mmf import ListingIndex, _object_id, listing_index
 from stl_curator.mmf_match import _creator, _folders, _tokens
 
 _NUMBER = re.compile(r"([0-9]{1,12})\s*[-–—]\s*(.+)")
+_POSE = re.compile(
+    r"-?\s*(.+?)\s+[-–—]\s+(?:([1-9]\d*)\s+poses?\s*[-–—]\s*\d+\s*mm\s+base|bust)", re.IGNORECASE
+)
 _SIZE = re.compile(r"\((tiny|small|medium|large|huge|gargantuan|colossal)\)$", re.IGNORECASE)
 
 
@@ -31,7 +34,7 @@ def _release(row: dict) -> dict:
     if isinstance(entries, str):
         entries = [s.strip() for s in entries.splitlines() if s.strip()]
     if (
-        profile not in ("numbered", "legacy")
+        profile not in ("numbered", "legacy", "poses")
         or not isinstance(row.get("owned"), bool)
         or not _creator(row)
         or not isinstance(row.get("title"), str)
@@ -46,7 +49,10 @@ def _release(row: dict) -> dict:
             raise ValueError("Expected one label per release entry")
         line = line.strip()
         number, name = _parts(line)
-        if not name or (number is None) != (profile == "legacy"):
+        if profile == "poses":
+            if not _POSE.fullmatch(line):
+                raise ValueError(f"Expected model, pose count and base or bust for {identity}")
+        elif not name or (number is None) != (profile == "legacy"):
             raise ValueError(f"Check entries and profile for {identity}")
         lines.append(line)
     return {
@@ -110,13 +116,45 @@ def _reviewed(vault: Path) -> dict[str, set[str]]:
     return result
 
 
-def _compare(folder: str, releases: list[dict]) -> tuple[int | None, str, str]:
+def _set_path(vault: Path, index: ListingIndex, note: dict, identity: int) -> str | None:
+    refs = index.references.get(identity, [])
+    if len(refs) != 1:
+        return None
+    path = refs[0]
+    meta = index.notes[path]
+    rel = path.relative_to(vault).as_posix()
+    primary = meta.get("mmf_id") or _object_id(meta.get("mmf"))
+    if (
+        meta.get("kind") != "set"
+        or not rel.startswith(("Sets/", "catalog/sets/"))
+        or str(primary) != str(identity)
+        or _creator(meta) != _creator(note)
+        or meta.get("owned", True) is not True
+    ):
+        return None
+    link = note.get("set")
+    if link == f"[[{rel.removesuffix('.md')}]]":
+        return rel
+    if link == f"[[{path.stem}]]":
+        matches = [p for p in vault.rglob("*.md") if p.name.casefold() == path.name.casefold()]
+        if matches == [path]:
+            return rel
+    return None
+
+
+def _compare(folder: str, releases: list[dict], pose_count: object) -> tuple[int | None, str, str]:
     """A conflicting number, repeated entry or reissue must be reviewed."""
     label = PurePosixPath(folder).name
     number, name = _parts(label)
     candidates = []
     for release in releases:
         for line in release["entries"]:
+            if release["profile"] == "poses":
+                m = _POSE.fullmatch(line)
+                if m and _tokens(m[1]) == name:
+                    exact = bool(m[2] and type(pose_count) is int and str(pose_count) == m[2])
+                    candidates.append((release["mmf_id"], line, exact))
+                continue
             n, key = _parts(line)
             if n is not None:
                 if number != n and name != key:
@@ -168,7 +206,7 @@ def match_releases(vault: Path, rows: list[dict]) -> dict:
         evidence = []
         ids = set()
         for f in sorted(folders):
-            identity, line, reason = _compare(f, group)
+            identity, line, reason = _compare(f, group, note.get("pose_count"))
             if line:
                 evidence.append(line)
             if identity:
@@ -181,10 +219,18 @@ def match_releases(vault: Path, rows: list[dict]) -> dict:
         if chosen and "mmf_release_id" in note and str(note["mmf_release_id"]) != str(chosen):
             error = "Keep existing release ID"
             chosen = None
+        set_path = None
+        if chosen and by_id[chosen]["profile"] == "poses":
+            set_path = _set_path(vault, index, note, chosen)
+            if not set_path or len(folders) != 1:
+                error = "Pose list needs one folder and an unambiguous matching set"
+                chosen = None
+                set_path = None
         owned = bool(chosen and by_id[chosen]["owned"])
         decisions.append(
             {
                 "note": rel,
+                "set_path": set_path,
                 "creator": note.get("creator") if _creator(note) else "",
                 "status": "matched" if chosen else "review",
                 "mmf_release_id": chosen,
@@ -202,6 +248,7 @@ def match_releases(vault: Path, rows: list[dict]) -> dict:
         if identity and any(len(claims[identity, s]) > 1 for s in d["evidence"]):
             d.update(
                 status="review",
+                set_path=None,
                 mmf_release_id=None,
                 ownership="unverified",
                 ownership_source=None,
