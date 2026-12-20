@@ -184,3 +184,9 @@ Each hit records the published part, store path and optional member path.
 Review shared parts, repeated manifests and conflicting sizes before linking.
 Missing manifests limit conflict detection. Even matching names and sizes
 do not establish ownership or prove byte identity.
+
+For whole KB, MB or GB labels, use `display_consistent(byte_count, displayed)`
+from the same module. This checks nearest binary units with half values rounded
+up and returns `None` for unsupported formats. Compare an archive size only
+with the published size for that archive. Rounded labels cannot prove an exact
+size or rule out a different export of the same model.

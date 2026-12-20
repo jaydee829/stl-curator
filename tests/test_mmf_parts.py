@@ -56,3 +56,14 @@ def test_container_size_cannot_substitute_for_member_size() -> None:
 def test_only_exact_byte_counts(bad: object) -> None:
     with pytest.raises(ValueError):
         compare_parts({1: {"Gate.stl": 99}}, {"Gate.stl": bad}, {})  # ty: ignore[invalid-argument-type]
+
+
+def test_display_is_only_rounded_container_evidence() -> None:
+    from stl_curator.mmf_parts import display_consistent
+
+    assert display_consistent(96 * 1024**2 + 1024, "96 MB")
+    assert display_consistent(96 * 1024**2 - 1024, "96 MB")
+    assert display_consistent(3 * 1024**3 // 2, "2 GB")
+    assert display_consistent(96_000_000, "96 MB") is False
+    assert display_consistent(96_000_000, "96.0 MB") is None
+    assert compare_parts({1: {"Gate.zip": 1024}}, {"Bridge.zip": 1024}, {}) == {1: []}

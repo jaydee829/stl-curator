@@ -82,3 +82,18 @@ def compare_parts(
             for path, member, actual in sources.get(key, [])
         ]
     return result
+
+
+def display_consistent(byte_count: int, displayed: str) -> bool | None:
+    """Check whole binary KB, MB or GB labels, rounding half up.
+
+    Compare only the same object, such as a ZIP with its published ZIP label.
+    Unsupported labels return None. Neither outcome establishes identity.
+    """
+    if type(byte_count) is not int or byte_count < 0:
+        raise ValueError("Expected a nonnegative integer byte count.")
+    match = re.fullmatch(r"([0-9]{1,18})\s*([KMG])B", displayed.strip(), re.IGNORECASE | re.ASCII)
+    if not match:
+        return None
+    unit = {"K": 1024, "M": 1024**2, "G": 1024**3}[match[2].upper()]
+    return (byte_count + unit // 2) // unit == int(match[1])
