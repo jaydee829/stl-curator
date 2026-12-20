@@ -54,7 +54,7 @@ def catalog_groups(
             and release_ids. Include files even when hashing failed.
         digests: Positive-size model path to full content hash. Archive members
             must have their own opaque keys and hashes, separate from containers.
-        geometry: Candidate groups with a paths list using those same keys.
+        geometry: Candidate groups with paths and optional min_faces for renamed meshes.
 
     Returns:
         Evidence groups ordered by priority. Multiple sources retain separate
@@ -69,6 +69,7 @@ def catalog_groups(
     content = {}
     listings = defaultdict(list)
     titles = defaultdict(list)
+    geometry_sets = defaultdict(list)
     sources = {}
     for key, note in sorted(notes.items()):
         if note.get("kind") in {"release", "set", "bundle"}:
@@ -83,6 +84,9 @@ def catalog_groups(
         # Only equal standalone ID sets identify the same listing scope.
         if src["mmf_ids"]:
             listings[tuple(src["mmf_ids"])].append(key)
+        signature = _shape_key(files, shapes, digests)
+        if signature:
+            geometry_sets[signature].append(key)
         title = _key(src["title"] or "")
         if title:
             titles[title].append(key)
@@ -110,19 +114,42 @@ def catalog_groups(
         emit(keys, "listing", f"Same standalone listing IDs {list(ids)}.")
     for keys in titles.values():
         for a, b in combinations(keys, 2):
+            left, right = sources[a], sources[b]
+            if bool(left["files"]) == bool(right["files"]):
+                continue
+            if left["mmf_ids"] and right["mmf_ids"]:
+                continue
+            creator = _key(left["creator"] or "")
+            if creator and creator != "unknown" and creator == _key(right["creator"] or ""):
+                emit([a, b], "title_creator", "Matching normalized title and creator.")
+
+    for signature, keys in geometry_sets.items():
+        # Frequent shared components and simple primitives swamp pairwise suggestions.
+        if len(keys) > 8:
+            continue
+        for a, b in combinations(keys, 2):
             if a in content and content[a] == content.get(b):
                 continue
             left, right = sources[a], sources[b]
             creators = [_key(n["creator"] or "") for n in (left, right)]
             if all(creators) and creators[0] != creators[1]:
                 continue
-            if left["mmf_ids"] and right["mmf_ids"]:
-                continue
-            first, second = left["files"], right["files"]
-            if first and second:
-                signature = _shape_key(first, shapes, digests)
-                if signature and signature == _shape_key(second, shapes, digests):
-                    emit([a, b], "geometry", "Matching titles and non-base mesh signatures.")
-            elif (first or second) and all(creators) and creators[0] != "unknown":
-                emit([a, b], "title_creator", "Matching normalized title and creator.")
+            names = [_key(n["title"] or "") for n in (left, right)]
+            if names[0] and names[0] == names[1]:
+                reason = "Matching titles and non-base mesh signatures."
+            else:
+                if any(
+                    re.search(r"\b(?:pose|variant|version)\s*[a-z0-9]+\b", name) for name in names
+                ):
+                    continue
+                if len(signature) == 1:
+                    _, indices = next(iter(signature))
+                    if not any(geometry[i].get("min_faces", 0) >= 10000 for i in indices):
+                        continue
+                    reason = "Different titles with one high-detail matching mesh signature."
+                else:
+                    reason = (
+                        f"Different titles with {len(signature)} matching non-base mesh signatures."
+                    )
+            emit([a, b], "geometry", reason)
     return results

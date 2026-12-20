@@ -85,3 +85,30 @@ def test_reused_mesh_without_other_geometry_is_not_a_shape_match() -> None:
         "b": {"title": "Bird", "files": ["b.stl", "two.lys"]},
     }
     assert not catalog_groups(notes, {"a.stl": "x", "b.stl": "x"}, [])
+
+
+def test_renamed_high_detail_mesh_retains_distinct_acquisitions() -> None:
+    notes = {
+        "a": {"title": "First name", "files": ["one.stl"], "mmf_ids": [1]},
+        "b": {"title": "Alias", "files": ["two.stl"], "mmf_ids": [2]},
+    }
+    paths = ["one.stl", "two.stl"]
+    assert not catalog_groups(notes, {}, [{"paths": paths, "min_faces": 12}])
+    result = catalog_groups(notes, {}, [{"paths": paths, "min_faces": 90000}])
+    assert len(result) == 1 and result[0]["type"] == "geometry"
+    assert result[0]["sources"]["a"]["mmf_ids"] == [1]
+    assert result[0]["sources"]["b"]["mmf_ids"] == [2]
+
+
+def test_renamed_multipart_and_fanout() -> None:
+    notes = {
+        str(i): {"title": f"Name {i}", "files": [f"{i}/robe.stl", f"{i}/head.stl"]}
+        for i in range(10)
+    }
+    groups = [{"paths": [f"{i}/{part}.stl" for i in range(10)]} for part in ("robe", "head")]
+    assert not catalog_groups(notes, {}, groups)
+    pair = {k: notes[k] for k in ("1", "2")}
+    small = [{"paths": g["paths"][1:3]} for g in groups]
+    assert catalog_groups(pair, {}, small)[0]["type"] == "geometry"
+    pair["1"]["files"] = ["1/robe.stl", "1/head.stl", "third.stl"]
+    assert not catalog_groups(pair, {}, small)
