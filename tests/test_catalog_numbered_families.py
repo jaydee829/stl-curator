@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 from stl_curator.catalog_inventory import build_catalog_inventory
 
 
@@ -60,13 +62,24 @@ def test_release_number_requires_folder_and_item_agreement(tmp_path: Path) -> No
     assert len(result["review"]) == 2
 
 
-def test_unresolved_extra_component_suppresses_only_its_numbered_count(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "Scout_01_head.stl",
+        "supported_Scout_01_head.stl",
+        "Scout_01_head_supported.stl",
+        "STL_supported_Scout_01_head.stl",
+    ],
+)
+def test_unresolved_extra_component_suppresses_only_its_numbered_count(
+    tmp_path: Path, extra: str
+) -> None:
     folder = tmp_path / "Vendor" / "Release"
     folder.mkdir(parents=True)
     for number in ("01", "02"):
         for part in ("body", "base"):
             (folder / f"Scout_{number}_{part}.stl").touch()
-    (folder / "Scout_01_head.stl").touch()
+    (folder / extra).touch()
     result = build_catalog_inventory(tmp_path, [folder])
     assert [item["choices"][0]["part_count"] for item in result["items"]] == [None, 2]
-    assert [row["path"] for row in result["review"]] == ["Vendor/Release/Scout_01_head.stl"]
+    assert [row["path"] for row in result["review"]] == [f"Vendor/Release/{extra}"]
