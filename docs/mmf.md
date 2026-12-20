@@ -153,3 +153,40 @@ known creator names. It normalizes final Co. and Company, rejects multiple such
 claims or ambiguous creator matches, and declines notices over 65,536 characters.
 Limit decompression before decoding and skip truncated notices. Credits and
 name matches alone establish neither a listing ID nor ownership.
+
+## Compare MMF Object Parts
+
+Use the published part filenames from the relevant listings together in one
+batch so the report can detect shared names and repeated manifests.
+
+```python
+from stl_curator.mmf_parts import compare_parts
+
+hits = compare_parts(
+    {1: {"Sentry 2 Sup.stl": 1024}, 2: {"Sentry 1.stl": None}},
+    {"Figures/Sentry_2_Sup (Repaired).STL": 1024},
+    {"Figures/Guard.zip": {"Models/Sentry_1.stl": None}},
+)
+assert hits[1][0]["size"] == "equal"
+assert hits[2][0]["member"] == "Models/Sentry_1.stl"
+```
+
+Use exact uncompressed byte counts or `None` for rounded, missing or compressed
+sizes. A size conflict is retained for inspection. The comparator keeps pose
+numbers, file extensions and support labels distinct. It compares basenames,
+folds case, interword hyphens and space or underscore runs, and ignores a trailing ` (Repaired)`
+before or after the extension. Pass each archive separately from its members.
+
+Each hit records the published part, store path and optional member path.
+`shared_with` lists other supplied IDs with this normalized filename.
+`repeated` flags identical normalized filename manifests, independent of sizes.
+`base` flags explicit base words such as “Army Base” or “Base2”.
+Review shared parts, repeated manifests and conflicting sizes before linking.
+Missing manifests limit conflict detection. Even matching names and sizes
+do not establish ownership or prove byte identity.
+
+For whole KB, MB or GB labels, use `display_consistent(byte_count, displayed)`
+from the same module. This checks nearest binary units with half values rounded
+up and returns `None` for unsupported formats. Compare an archive size only
+with the published size for that archive. Rounded labels cannot prove an exact
+size or rule out a different export of the same model.
