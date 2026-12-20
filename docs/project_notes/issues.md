@@ -72,3 +72,4 @@ This file tracks work history and ticket references.
 - [#4](https://github.com/jaydee829/stl-curator/issues/4) — Evaluated conservative export and pose rules and added an offline importer for owned library listings. See [evaluation](../reduction.md) and [MMF](../mmf.md).
 - [#4](https://github.com/jaydee829/stl-curator/issues/4) and [#6](https://github.com/jaydee829/stl-curator/issues/6) — Added read-only public gallery matching and scoped pose and bundle references. See [MMF](../mmf.md).
 - 2026-12-20 — [#4](https://github.com/jaydee829/stl-curator/issues/4) and [#6](https://github.com/jaydee829/stl-curator/issues/6) — Added creator-specific release inventory matching, scoped ownership and versioned evidence in [MMF](../mmf.md).
+- 2026-12-20 — [#4](https://github.com/jaydee829/stl-curator/issues/4) — Added private [release evaluation](../mmf-evaluation.md) with per-creator precision and coverage.
