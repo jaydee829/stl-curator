@@ -48,12 +48,19 @@ def read_notes(vault: Path, owners: dict[str, str], records: list[dict]) -> dict
                     by_note[key].add(p)
             continue
         if not path.endswith(".md") or not (
-            path.startswith(("MMF/", "Models/", "Sets/", "catalog/items/", "catalog/sets/"))
+            path.startswith(
+                ("MMF/", "Models/", "models/", "Sets/", "catalog/items/", "catalog/sets/")
+            )
             or path[:-3] in by_note
         ):
             continue
         post = frontmatter.loads(file.read_text(encoding="utf-8-sig"))
         key = path[:-3]
+        if path.startswith("models/"):
+            for entry in post.metadata.get("files") or []:
+                if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
+                    raise ValueError(f"Invalid model file record in {path}")
+                by_note[key].add(entry["path"].replace("\\", "/"))
         kind = str(post.get("kind", "item"))
         direct = _ids(post.get("mmf_id")) + _ids(post.get("mmf_pose_ids"))
         linked = _object_id(post.get("mmf"))

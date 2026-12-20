@@ -82,3 +82,16 @@ def test_preserve_non_stl_manifest_files(tmp_path: Path) -> None:
         )
     )
     assert read_notes(tmp_path, {}, [])["catalog/items/Hero"]["files"] == sorted(files)
+
+
+def test_ingest_model_frontmatter_without_owners(tmp_path: Path) -> None:
+    from stl_curator.duplicate_command import read_notes
+
+    folder = tmp_path / "models"
+    folder.mkdir()
+    (folder / "fox.md").write_text(
+        "---\nmmf_id: 120\nfiles:\n- path: Fox/fox.stl\n  hash: ignored\n---\n"
+    )
+    note = read_notes(tmp_path, {}, [])["models/fox"]
+    assert note["files"] == ["Fox/fox.stl"]
+    assert note["mmf_ids"] == [120]
