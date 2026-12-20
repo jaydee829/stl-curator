@@ -83,3 +83,4 @@ This file tracks work history and ticket references.
 - 2026-12-20 — [#4](https://github.com/jaydee829/stl-curator/issues/4) — Added private [release evaluation](../mmf-evaluation.md) with per-creator precision and coverage.
 - 2026-12-20 — [#4](https://github.com/jaydee829/stl-curator/issues/4) — Added [offline candidate triage](../mmf.md#triage-candidate-paths-offline) with archive evidence and ambiguous listing checks.
 - 2026-12-20 — [#4](https://github.com/jaydee829/stl-curator/issues/4) — Added [Object Parts comparison](../mmf.md#compare-mmf-object-parts) with size and shared filename evidence.
+- 2026-12-20 — [#6](https://github.com/jaydee829/stl-curator/issues/6) — Added read-only [duplicate review](../duplicates.md) with private resumable scans and source attribution.

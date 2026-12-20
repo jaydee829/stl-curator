@@ -1,0 +1,56 @@
+"""Verify audit integration without modifying the source or vault."""
+
+import json
+from pathlib import Path
+
+from typer.testing import CliRunner
+
+from stl_curator.cli import app
+
+
+def test_duplicate_report_keeps_release_and_pose_ids_distinct(tmp_path: Path) -> None:
+    store = tmp_path / "store"
+    vault = tmp_path / "vault"
+    store.mkdir()
+    for name in ["left", "right"]:
+        (store / (name + ".lys")).write_bytes(b"example")
+    models = vault / "Models"
+    models.mkdir(parents=True)
+    mapping = tmp_path / "owners.json"
+    mapping.write_text(json.dumps({"left.lys": "Models/A", "right.lys": "Models/B"}))
+    (models / "A.md").write_text("---\nmmf_pose_ids: [8,9]\nmmf_release_id: 50\n---\nMy edits")
+    (models / "B.md").write_text("---\nmmf_pose_ids: {Pose: 12}\nmmf_release_id: 50\n---\n")
+    out = tmp_path / "result"
+    args = [
+        "duplicates",
+        "--store-root",
+        str(store),
+        "--vault",
+        str(vault),
+        "--owners",
+        str(mapping),
+        "--output",
+        str(out),
+        "--cache",
+        str(tmp_path / "audit.jsonl"),
+    ]
+    result = CliRunner().invoke(app, args)
+    assert result.exit_code == 0, result.output
+    report = json.loads((out / "duplicates.json").read_text())
+    assert len(report["exact"]) == 1
+    (group,) = report["catalog"]
+    assert group["type"] == "identical_files"
+    assert group["sources"]["Models/A"]["mmf_ids"] == [8, 9]
+    assert group["sources"]["Models/B"]["release_ids"] == [50]
+    assert (models / "A.md").read_text().endswith("My edits")
+    assert CliRunner().invoke(app, args).exit_code != 0
+    assert (
+        CliRunner()
+        .invoke(
+            app,
+            [*args[:-4], "--output", str(vault / "out"), "--cache", str(tmp_path / "cache.jsonl")],
+        )
+        .exit_code
+        != 0
+    )
+    assert not (vault / "out").exists()
