@@ -130,3 +130,15 @@ def test_member_creators_use_same_normalization_as_listings(tmp_path: Path) -> N
     assert match(tmp_path, row)[0]["status"] == "matched"
     path.write_text(path.read_text().replace("TEST-Studio", "Another Studio"))
     assert match(tmp_path, row)[0]["status"] == "review"
+
+
+def test_nested_set_short_link_must_be_unique(tmp_path: Path) -> None:
+    (tmp_path / "Sets").mkdir()
+    note(tmp_path, "Patrol", [], kind="Sets/Army")
+    note(tmp_path, "Guard", ["11 - Guard"], 'set: "[[Patrol]]"\n')
+    row = listing("11-guard.jpg", scope="set")
+    assert match(tmp_path, row)[0]["notes"] == ["Sets/Army/Patrol.md"]
+    note(tmp_path, "Patrol", [], kind="Sets")
+    assert match(tmp_path, row)[0]["status"] == "review"
+    note(tmp_path, "Guard", ["11 - Guard"], 'set: "[[Sets/Army/Patrol]]"\n')
+    assert match(tmp_path, row)[0]["status"] == "matched"
