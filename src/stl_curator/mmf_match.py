@@ -32,23 +32,31 @@ def _creator(note: dict) -> tuple[str, ...]:
 
 def _targets(vault: Path, index: ListingIndex) -> dict[Path, list[str]]:
     targets = {}
+    aliases = defaultdict(list)
+    for page in vault.rglob("*.md"):
+        parts = page.relative_to(vault).with_suffix("").parts
+        for start in range(len(parts)):
+            aliases["/".join(parts[start:]).casefold()].append(page)
     members = defaultdict(list)
     for path, note in index.notes.items():
         rel = path.relative_to(vault).as_posix()
         if rel.startswith(("Models/", "catalog/items/")):
             targets[path] = _folders(note)
-            members[note.get("set") if isinstance(note.get("set"), str) else None].append(path)
+            link = note.get("set")
+            if isinstance(link, str) and (m := re.fullmatch(r"\[\[([^\[\]|]+)\]\]", link)):
+                for page in aliases[m[1].casefold()]:
+                    members[page].append(path if len(aliases[m[1].casefold()]) == 1 else None)
     for path, note in index.notes.items():
         rel = path.relative_to(vault).as_posix()
         if not rel.startswith(("Sets/", "catalog/sets/")):
             continue
         folders = _folders(note)
         if not folders:
-            key = rel.removesuffix(".md")
-            aliases = {key, key.removeprefix("Sets/")}
-            children = [p for alias in sorted(aliases) for p in members[f"[[{alias}]]"]]
-            if children and all(
-                targets[p] and _creator(index.notes[p]) == _creator(note) for p in children
+            children = members[path]
+            if (
+                children
+                and None not in children
+                and all(targets[p] and _creator(index.notes[p]) == _creator(note) for p in children)
             ):
                 folders = list(dict.fromkeys(f for p in children for f in targets[p]))
         targets[path] = folders
