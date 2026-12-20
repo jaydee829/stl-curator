@@ -335,18 +335,79 @@ def _numbered_pairs(entries: list[tuple[dict, _Name]]) -> dict[str, _Name]:
     }
 
 
+def _pose_series(entries: list[tuple[dict, _Name]], anchor: tuple[str, ...]) -> dict[str, _Name]:
+    """Require one folder-matched series of mesh and numbered base pairs."""
+    if not _plain_label(anchor):
+        return {}
+    stem = "".join(_key(anchor))
+    candidates = {}
+    styles = set()
+    names = set()
+    meshes = defaultdict(set)
+    for record, name in entries:
+        if name.conflict or name.pose or name.build or name.part:
+            return {}
+        tokens = _key(name.base)
+        if tokens and tokens[0] in {"lys", "stl"}:
+            if tokens[0] != record["format"] or name.support != "supported":
+                return {}
+            tokens = tokens[1:]
+        part = "body"
+        if len(tokens) >= 3 and tokens[-1] == "base":
+            styles.add("suffix")
+            tokens = tokens[:-1]
+            part = "base"
+        elif len(tokens) >= 3 and tokens[-2] == "base":
+            styles.add("prefix")
+            tokens = tokens[:-2] + tokens[-1:]
+            part = "base"
+        if len(tokens) < 2 or not tokens[-1].isdecimal():
+            return {}
+        base = tokens[:-1]
+        names.add(base)
+        if stem not in {"".join(base), "".join(base) + "s"}:
+            return {}
+        number = tokens[-1]
+        if record["kind"] == "mesh":
+            meshes[number].add(part)
+        candidates[record["path"]] = _Name(anchor, pose=number, part=part, support=name.support)
+    if len(styles) != 1 or len(names) != 1 or len(meshes) < 2:
+        return {}
+    if len({number.lstrip("0") for number in meshes}) != len(meshes):
+        return {}
+    if any(labels != {"base", "body"} for labels in meshes.values()):
+        return {}
+    if any(n.pose not in meshes for n in candidates.values()):
+        return {}
+    return candidates
+
+
 def _group_meshes(
     files: list[dict], source_id: str, store_id: str
 ) -> tuple[list[dict], list[dict]]:
     layouts = defaultdict(list)
     review = []
+    # Match only exact sibling exports. Treating slicer folders as globally
+    # transparent would also merge unrelated meshes and their artwork.
+    mesh_paths = {Path(f["path"]) for f in files if f["format"] == "stl"}
+    mesh_directories = {Path(f["path"]).parent for f in files if f["kind"] == "mesh"}
     for record in files:
         path = Path(record["path"])
+        if record["format"] == "lys" and path.parent.name.casefold() in {
+            "lyche",
+            "lychee",
+            "lychee file",
+        }:
+            sibling = path.parent.parent / path.name
+            if path.parent not in mesh_directories and sibling.with_suffix(".stl") in mesh_paths:
+                path = sibling
         directory, name = _layout(path)
         layouts[directory].append((record, name))
     items = []
     for directory, entries in sorted(layouts.items()):
         anchor = _tokens(directory.name)
+        series = _pose_series(entries, anchor)
+        entries = [(record, series.get(record["path"], name)) for record, name in entries]
         paired = _numbered_pairs(entries)
         entries = [(record, paired.get(record["path"], name)) for record, name in entries]
         # Exact folder match (or a part and no conflicting sibling item) anchors
@@ -542,7 +603,9 @@ def _group_meshes(
                     "choices": choices,
                     "sidecars": [],
                     "evidence": [
-                        "repeated_numbered_body_base_pairs"
+                        "folder_matched_numbered_poses"
+                        if series
+                        else "repeated_numbered_body_base_pairs"
                         if _file["path"] in paired
                         else "exact_folder_anchor"
                         if anchored
