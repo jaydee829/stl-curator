@@ -53,6 +53,9 @@ This file tracks work history and ticket references.
 ### 2026-12-19 - [#6](https://github.com/jaydee829/stl-curator/issues/6) - Reviewed assemblies
 - First slice adds evidence-checked assignments, grouped review notes, and recognition of repeated numbered body/base pairs. See [catalog review](../catalog-review.md).
 
+### 2026-12-19 - [#6](https://github.com/jaydee829/stl-curator/issues/6) - Reviewed pose and configuration notes
+- Added whole-item replacement, pose images, creator and catalog links, and per-piece source links to reviewed notes.
+
 ## Usage Tips
 
 - Log completed work with a ticket/PR id, date, and link so history stays traceable.

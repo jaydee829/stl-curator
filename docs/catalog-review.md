@@ -37,10 +37,33 @@ from `review[].files` without rounding nanosecond timestamps.
 Repeat the same command with `--decisions PATH` on every run. Keep a stable, unique key for each item.
 It identifies the edited note even if you rename the title. Use one part per physical piece and list its
 exports together. Omit support unless known. Each file can appear once across the complete decision file.
-Each build counts its own parts. This first operation covers unresolved meshes and slicer projects only.
+Each build counts its own parts. Set `complete` to false on a partial build to omit its total.
 
 A conflict, missing file, newly grouped file, changed timestamp or partial scan that omits an assigned
 file pauses publication. Check `catalog/Review.md`, inspect the source evidence and retry with the
 complete scan or correct the private decision. Invalid schemas or omitted decisions fail before publishing.
 Use `--dry-run` for a read-only check. Keep the decisions under private version control with the vault.
 
+
+## Combining numbered models into poses
+
+When the source evidence confirms several records belong together, add `replace_items` to the
+reviewed item with the exact automatic IDs from the inventory. Include every model and project
+from those records in the same item. An incomplete replacement pauses publication. Existing
+notes remain on disk and the review report links previous item notes for annotation recovery.
+
+For example, a reviewed item can have `"creator": "Example Studio"`,
+`"tags": ["scout", "size/medium"]` and an optional `mmf_url` pointing to a confirmed
+HTTPS MyMiniFactory page. Assign `"pose": "Running"` to a build with its body and base.
+Add a `preview` object with the exact image path, size and mtime_ns evidence to that build
+or to the item for a cover. Use `--preview-cache` to stage the matched images.
+Source links refresh when the drive changes. Leave annotations outside the generated block.
+
+## Naming item notes
+
+The catalog command gives each new item a readable, Windows-safe filename and adds a number
+when a name is already taken. Pose and build headings share that item note. To rename the note
+in Obsidian, keep it directly in `catalog/items` and retain the `id` and `kind` properties.
+Regeneration follows the ID, updates navigation and records the current relative note path in
+the manifest. Existing filenames, including older ID-based names, are retained. Duplicate IDs
+pause the write so you can reconcile the copies.
