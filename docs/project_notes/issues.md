@@ -65,3 +65,8 @@ This file tracks work history and ticket references.
 ### 2026-12-19 — Set artwork and reviewed membership
 
 - [#6](https://github.com/jaydee829/stl-curator/issues/6) and [#4](https://github.com/jaydee829/stl-curator/issues/4) — Added reviewed set membership, explicit root artwork evidence, release sheets and one representative image per member as fallback.
+
+### 2026-12-20 — Reviewed edition replay and offline library metadata
+
+- [#6](https://github.com/jaydee829/stl-curator/issues/6) — Added private capture, remount-safe replay, change detection and reconciliation against a bounded inventory. See [curation](../curation.md).
+- [#4](https://github.com/jaydee829/stl-curator/issues/4) — Evaluated conservative export and pose rules and added an offline importer for owned library listings. See [evaluation](../reduction.md) and [MMF](../mmf.md).

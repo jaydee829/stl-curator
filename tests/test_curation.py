@@ -1,0 +1,181 @@
+"""Regression cases for capturing and replaying reviewed catalogs."""
+
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+
+from stl_curator.curation import changes, record, replay
+
+
+def fixture(tmp_path: Path) -> tuple[Path, Path, Path]:
+    root = tmp_path / "first mount"
+    vault = tmp_path / "reviewed"
+    bundle = tmp_path / "bundle"
+    for folder in ["Models", "Sets", "Records", "Images"]:
+        (vault / folder).mkdir(parents=True)
+    model = root / "Kits/A & B.stl"
+    model.parent.mkdir(parents=True)
+    model.write_bytes(b"fake")
+    evidence = {
+        "path": "Kits/A & B.stl",
+        "size": 4,
+        "mtime_ns": model.stat().st_mtime_ns,
+        "kind": "mesh",
+    }
+    (vault / "Images/pose.jpg").write_bytes(b"art")
+    (vault / "Models/Scout.md").write_bytes(
+        (
+            "---\r\ntitle: Scout\r\nkind: item\r\nset: '[[Forest]]'\r\ntags: [custom]\r\n---\r\n"
+            "## Ready\r\n![[pose.jpg]]\r\n[Piece](<" + model.as_uri() + ">)\r\nUser text.\r\n"
+        ).encode()
+    )
+    (vault / "Sets/Forest.md").write_text("---\nkind: set\n---\n[[Scout]]")
+    (vault / "Start Here.md").write_text("[[Forest]]")
+    (vault / "Records/Curated membership.json").write_text(
+        json.dumps(
+            {
+                "version": 2,
+                "store_id": "test",
+                "items": [{"note": "Scout.md", "set": "Forest", "files": [evidence["path"]]}],
+                "unassigned": [],
+            }
+        )
+    )
+    (vault / "Records/Machine inventory.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 2,
+                "store_id": "test",
+                "sources": [{"scan_folders": ["Kits"]}],
+                "review": [{"files": [evidence]}],
+            }
+        )
+    )
+    return root, vault, bundle
+
+
+def test_remount_and_preserve_newer_edits(tmp_path: Path) -> None:
+    root, vault, bundle = fixture(tmp_path)
+    record(root, vault, bundle)
+    assert root.as_uri() not in (bundle / "decisions.json").read_text()
+    original = (vault / "Models/Scout.md").read_bytes()
+    shutil.rmtree(vault)
+    other = root.rename(tmp_path / "other")
+    out = tmp_path / "result"
+    replay(other, bundle, out)
+    note = out / "Models/Scout.md"
+    assert note.read_bytes() == original.replace(root.as_uri().encode(), other.as_uri().encode())
+    changed = note.read_bytes().replace(b"tags: [custom]", b"tags: []\r\nrating: 5") + b"My edit"
+    note.write_bytes(changed)
+    assert replay(other, bundle, out)["preserved"] == 1
+    assert note.read_bytes() == changed
+    second = tmp_path / "second"
+    record(other, out, second)
+    replay(other, second, tmp_path / "again")
+    assert (tmp_path / "again/Models/Scout.md").read_bytes() == changed
+
+
+def test_drift_and_additions(tmp_path: Path) -> None:
+    root, vault, bundle = fixture(tmp_path)
+    record(root, vault, bundle)
+    (root / "Kits/New.stl").touch()
+    assert changes(root, bundle)["added"] == ["Kits/New.stl"]
+    (root / "Kits/A & B.stl").write_text("changed")
+    assert changes(root, bundle)["changed"] == ["Kits/A & B.stl"]
+    with pytest.raises(ValueError, match="changed"):
+        replay(root, bundle, tmp_path / "new")
+    assert not (tmp_path / "new").exists()
+
+
+def test_double_claim_and_unrelated_vault(tmp_path: Path) -> None:
+    root, vault, bundle = fixture(tmp_path)
+    record(root, vault, bundle)
+    with pytest.raises(ValueError):
+        replay(root, bundle, vault)
+    path = vault / "Records/Curated membership.json"
+    data = json.loads(path.read_bytes())
+    data["items"] *= 2
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError):
+        record(root, vault, tmp_path / "invalid")
+
+
+def test_tampered_media_or_paths_never_publish(tmp_path: Path) -> None:
+    root, vault, bundle = fixture(tmp_path)
+    record(root, vault, bundle)
+    asset = next((bundle / "assets").iterdir())
+    asset.write_bytes(b"other")
+    with pytest.raises(ValueError):
+        replay(root, bundle, tmp_path / "output")
+    assert not (tmp_path / "output").exists()
+
+
+def test_reconcile_ignores_scanner_regrouping_and_reports_new_evidence(tmp_path: Path) -> None:
+    from stl_curator.curation import reconcile
+
+    root, vault, bundle = fixture(tmp_path)
+    record(root, vault, bundle)
+    path = vault / "Records/Machine inventory.json"
+    current = json.loads(path.read_bytes())
+    current["review"].append(
+        {"files": [{"kind": "mesh", "path": "Kits/New.stl", "size": 1, "mtime_ns": 2}]}
+    )
+    result = reconcile(bundle, current)
+    assert result["items"][0]["sections"][0]["heading"] == "Ready"
+    assert result["items"][0]["set_id"] == result["sets"][0]["id"]
+    assert result["new"] == ["Kits/New.stl"]
+    assert result["items"][0]["state"] == "confirmed"
+    current["sources"] = [{"scan_folders": ["Other"]}]
+    current["review"] = []
+    assert reconcile(bundle, current)["items"][0]["state"] == "out_of_scope"
+    current["sources"] = [{"scan_folders": ["Kits"]}]
+    assert reconcile(bundle, current)["items"][0]["state"] == "review"
+    current["store_id"] = "other"
+    with pytest.raises(ValueError):
+        reconcile(bundle, current)
+
+
+def test_missing_art_stops_capture(tmp_path: Path) -> None:
+    root, vault, bundle = fixture(tmp_path)
+    (vault / "Images/pose.jpg").unlink()
+    with pytest.raises(ValueError, match="image"):
+        record(root, vault, bundle)
+
+
+def test_preserve_remote_only_metadata_in_the_same_bundle(tmp_path: Path) -> None:
+    from typer.testing import CliRunner
+
+    from stl_curator.cli import app
+
+    root, vault, bundle = fixture(tmp_path)
+    library = tmp_path / "owned.csv"
+    library.write_text(
+        "title,mmf,owned\nScout,https://www.myminifactory.com/object/3d-print-scout-42,true\n"
+    )
+    result = CliRunner().invoke(
+        app, ["mmf-import", "--library", str(library), "--vault", str(vault)]
+    )
+    assert result.exit_code == 0, result.output
+    (remote,) = list((vault / "MMF").glob("*.md"))
+    assert remote.name != "Scout.md"
+    assert "local-unverified" in remote.read_text(encoding="utf8")
+    record(root, vault, bundle)
+    dest = tmp_path / "new"
+    replay(root, bundle, dest)
+    assert (dest / "MMF" / remote.name).read_bytes() == remote.read_bytes()
+
+
+def test_monitor_reports_removal_and_honors_old_receipt(tmp_path: Path) -> None:
+    root, vault, bundle = fixture(tmp_path)
+    record(root, vault, bundle)
+    out = tmp_path / "result"
+    replay(root, bundle, out)
+    note = out / "Models/Scout.md"
+    original = note.read_bytes()
+    (root / "Kits/A & B.stl").unlink()
+    assert changes(root, bundle)["missing"] == ["Kits/A & B.stl"]
+    with pytest.raises(ValueError, match="missing"):
+        replay(root, bundle, out)
+    assert note.read_bytes() == original
