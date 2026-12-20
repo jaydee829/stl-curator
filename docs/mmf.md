@@ -32,3 +32,92 @@ exist. Keep the ID when renaming notes within these folders. Repeating the comma
 preserves edits and reports every existing match, including both paths when a
 later download is catalogued separately. Reconcile those notes manually.
 Imports never update or remove an existing note.
+
+## Compare public gallery evidence
+
+Keep a private JSON array with one row per public listing. Supply the creator,
+scope and complete gallery filenames. The title is optional.
+
+```json
+[
+  {
+    "url": "https://www.myminifactory.com/object/3d-print-example-boat-42",
+    "creator": "Example Studio",
+    "scope": "model",
+    "gallery": ["071-boat-large.jpg", "071-boat-large-1.jpg", "boat.jpg"]
+  }
+]
+```
+
+```sh
+uv run stl-curator mmf-match --listings galleries.json --vault PRIVATE_VAULT
+```
+
+The command prints JSON and never writes notes or checks ownership. Review the
+listing scope before using the report. An incomplete gallery can misrepresent a
+larger release. The matcher relies on caller-supplied evidence.
+
+- `matched` proposes one model or set with the same creator and exactly the same
+  numbered labels as the local folder names. Case and punctuation are ignored.
+  An extra trailing `-1` view counts once when the base label also appears.
+  Unnumbered artwork contributes no evidence. A set without its own source uses
+  the combined folders of same-creator members linked through the `set` field.
+- `linked` means the ID already occurs in one note, including an individual pose.
+- `review` covers ambiguous or incomplete evidence, competing listings, conflicting
+  metadata and new `pose` or `shared` listings. Titles and numbers alone can
+  suggest candidates. They cannot establish a match.
+
+The owned library importer also recognizes positive object IDs in a
+`mmf_pose_ids` mapping from pose names to IDs. A component's `mmf_bundle` URL
+is reported separately and allows an owned bundle to receive its own note.
+
+## Match models to release inventories
+
+Keep release evidence private. For each listing, copy only the creator's inventory
+lines into `entries` as an array or newline-separated string. Supply the scope of
+ownership from the library. Use `false` for public listings without verified access.
+Include competing releases in the same batch so the matcher can detect reprints.
+
+```json
+[
+  {
+    "title": "Coastal Adventures",
+    "creator": "Example Studio",
+    "url": "https://www.myminifactory.com/object/3d-print-coastal-adventures-101",
+    "owned": true,
+    "profile": "numbered",
+    "entries": ["007 - Sea Witch (Large)", "008 - Sea Witch Casting (Large)"]
+  }
+]
+```
+
+```sh
+uv run stl-curator mmf-releases --vault PRIVATE_VAULT --releases releases.json
+```
+
+Choose the profile per creator and release. The default `numbered` profile compares
+the integer prefix and all words in the folder label. The `legacy` profile accepts
+unnumbered inventory lines and requires the same explicit parenthesized size and
+name on both sides. Both check the creator, ignore case and punctuation, and
+require a unique entry for every source folder in one release.
+
+Models can share the same reviewed folder. Distinct folders claiming one entry,
+partial coverage, duplicate labels, reprints and conflicting release IDs need
+review. The matcher checks `source_folder` and `source_folders` and can also recover
+folder assignments from the paired private records `Records/Curated membership.json`
+and `Records/Source folders.json`. Keep those records current with the model notes.
+Run the command on a consistent vault snapshot.
+
+Save the JSON report alongside each private edition for replay. It includes the
+input releases, relative note paths, evidence, reasons, rule version and confidence.
+Membership is separate from gallery or product identity. A verified release can
+confer ownership through that release only. It says nothing about an individual
+purchase or current file availability. Neither command writes to the vault.
+
+### Pose-count bundles
+
+Use `profile` set to `poses` for a roster such as `Guard - 2 poses - 50mm base`.
+A separate `Guard - bust` is ambiguous and requires review. Match a single folder
+by name and exact positive integer `pose_count` only when the model already links
+to a unique same-creator set note with the bundle's primary MMF ID. Keep base
+diameters as source evidence. They do not establish scale or creature size.

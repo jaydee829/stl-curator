@@ -46,3 +46,7 @@ Example:
 ### 2026-12-19 — Individual images used as release artwork
 
 - Group sheets can live at the store root outside the selected model folders. Check root candidates separately and verify the lineup before assigning a sheet. Keep ambiguous matches out of the set cover.
+
+### 2026-12-20 — Duplicate library notes for individual poses
+
+- The importer missed IDs in `mmf_pose_ids`. Index those alongside primary IDs and keep shared bundle URLs separate. Regression tests cover both cases.
