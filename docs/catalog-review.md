@@ -67,3 +67,35 @@ in Obsidian, keep it directly in `catalog/items` and retain the `id` and `kind` 
 Regeneration follows the ID, updates navigation and records the current relative note path in
 the manifest. Existing filenames, including older ID-based names, are retained. Duplicate IDs
 pause the write so you can reconcile the copies.
+
+## Set artwork
+
+Use `--preview-cache` to enable pictures. For automatically grouped sets the catalog
+uses a single recognizable group presentation sheet among the set’s own image files.
+If the selection is ambiguous or staging fails, each linked member gets its cover or
+first available pose. Members without images still have links. Keep complete galleries
+on the individual notes.
+
+For reviewed models, run `uv run stl-curator set-art --store-root STORE` to list
+group presentation candidates directly under the store root. This reads metadata
+without descending into other folders. Check the release title and lineup visually.
+An abbreviation can refer to multiple releases. Copy the confirmed record as
+`preview` into a top-level `sets` array in the private decision file, for example
+
+```json
+{
+  "sets": [
+    {
+      "key": "forest-patrol",
+      "title": "Forest Patrol",
+      "members": ["scouts", "archers"],
+      "preview": {"path": "FP.GroupPres.jpg", "size": 12345, "mtime_ns": 1234567890}
+    }
+  ]
+}
+```
+
+Use the keys from the reviewed items. Each item can belong to one set. Omit
+`preview` for the member gallery. Keep prior set keys on reruns. Missing or changed
+root evidence pauses publication until reviewed. The full-size link needs the
+store mounted and refreshes on regeneration.

@@ -12,6 +12,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import quote
 
+from stl_curator.catalog_art import group_art
 from stl_curator.catalog_decisions import apply_decisions, review_report
 from stl_curator.catalog_inventory import (
     DEFAULT_STORE_ID,
@@ -26,6 +27,7 @@ from stl_curator.catalog_notes import (
     CatalogSet,
     _text,
     item_filenames,
+    member_preview,
     write_catalog,
 )
 from stl_curator.catalog_previews import PreviewCandidate, select_previews, stage_preview
@@ -211,6 +213,28 @@ def _item_record(
     )
 
 
+def _set_record(group: dict, root: Path, vault: Path, cache: Path | None) -> CatalogSet:
+    candidates = [
+        f["path"]
+        for f in group["sidecars"]
+        if f["kind"] == "image" and (f.get("preview_role") == "set" or group_art(f["path"]))
+    ]
+    if cache and len(candidates) == 1:
+        name = candidates[0]
+        result = stage_preview(
+            PreviewCandidate(name, "set", set_id=group["id"]),
+            source_root=root,
+            vault_root=vault,
+            cache_root=cache,
+            note_path=vault / "catalog" / "sets" / (group["id"] + ".md"),
+        )
+        if result.uri:
+            return CatalogSet(
+                group["id"], group["title"], preview=result.uri, original=(root / name).as_uri()
+            )
+    return CatalogSet(group["id"], group["title"])
+
+
 def run_catalog(
     store_root: Path,
     folders: Iterable[Path],
@@ -240,6 +264,7 @@ def run_catalog(
     inventory_path = vault / "catalog" / "inventory.json"
     binding_path = inventory_path.with_name("store.json")
     previous_keys: set[str] = set()
+    previous_sets: set[str] = set()
     for existing in (binding_path, inventory_path):
         _ordinary_chain(existing.absolute())
         if not existing.exists():
@@ -256,6 +281,9 @@ def run_catalog(
             )
         store_id = prior_id
         if existing == inventory_path:
+            previous_sets = {
+                g["decision_key"] for g in prior.get("sets", []) if "decision_key" in g
+            }
             previous_keys = {i["decision_key"] for i in prior["items"] if "decision_key" in i}
     if previous_keys and decisions is None:
         raise ValueError("Supply --decisions to retain previous reviewed items.")
@@ -272,7 +300,13 @@ def run_catalog(
             raise ValueError(
                 "Keep decisions outside the source store and generated catalog folder."
             )
-        errors = apply_decisions(inventory, json.loads(decisions.read_bytes()), previous_keys)
+        errors = apply_decisions(
+            inventory,
+            json.loads(decisions.read_bytes()),
+            previous_keys,
+            root=input_root,
+            previous_sets=previous_sets,
+        )
         if errors:
             if not dry_run:
                 _write_review(review_path, review_report(inventory, errors))
@@ -290,11 +324,12 @@ def run_catalog(
     if json.loads(binding_path.read_bytes()) != binding:
         raise ValueError("The vault's logical store changed. Use a fresh vault.")
     records = [_item_record(i, store_root, vault, preview_cache) for i in inventory["items"]]
+    sets = [_set_record(s, input_root, vault, preview_cache) for s in inventory["sets"]]
     write_catalog(
         vault,
         items=[item for item, _ in records],
         named_items=True,
-        sets=[CatalogSet(s["id"], s["title"]) for s in inventory["sets"]],
+        sets=sets,
     )
     _write_report(inventory_path, json.dumps(inventory, indent=2) + "\n", replace=True)
 
@@ -340,5 +375,14 @@ def run_catalog(
         "This is a file index, not a record of ownership or print status.\n",
         replace=False,
     )
-    summary["image_embeds"] = sum(count for _, count in records)
+    covered = {s.id for s in sets if s.preview}
+    summary["image_embeds"] = (
+        sum(count for _, count in records)
+        + len(covered)
+        + sum(
+            1
+            for item, _ in records
+            if item.set_id and item.set_id not in covered and member_preview(item)
+        )
+    )
     return summary

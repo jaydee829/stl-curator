@@ -42,3 +42,7 @@ Example:
 - Always lead with a date so entries stay temporally ordered.
 - Likely candidates for this project: pyrender/EGL setup on Windows, pathological
   Kickstarter zip filenames, frontmatter merge edge cases.
+
+### 2026-12-19 — Individual images used as release artwork
+
+- Group sheets can live at the store root outside the selected model folders. Check root candidates separately and verify the lineup before assigning a sheet. Keep ambiguous matches out of the set cover.

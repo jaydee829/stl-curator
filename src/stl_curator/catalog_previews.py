@@ -41,6 +41,7 @@ class PreviewCandidate:
     item_id: str | None = None
     pose_id: str | None = None
     caption: str | None = None
+    set_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -58,6 +59,7 @@ class StagedPreview:
     embed: str | None = None
     link: str | None = None
     caption: str | None = None
+    set_id: str | None = None
     reason: str | None = None
 
 
@@ -206,8 +208,16 @@ def stage_preview(
     if candidate is None:
         return StagedPreview(reason="No unambiguous preview.")
     path = _relative_art_path(candidate.path)
-    if path is None or not _is_image_preview(candidate, path):
-        return StagedPreview(reason="Preview is not an eligible local item or pose image.")
+    set_image = (
+        candidate.kind == "set"
+        and candidate.set_id
+        and candidate.item_id is None
+        and candidate.pose_id is None
+        and path
+        and path.suffix.lower() in _IMAGE_EXTENSIONS
+    )
+    if path is None or not (set_image or _is_image_preview(candidate, path)):
+        return StagedPreview(reason="Preview is not an eligible local item, pose or set image.")
 
     try:
         if any(

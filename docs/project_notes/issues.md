@@ -61,3 +61,7 @@ This file tracks work history and ticket references.
 - Log completed work with a ticket/PR id, date, and link so history stays traceable.
 - Keep descriptions to 1-2 lines; put longer context in the **Notes** field.
 - Archive entries older than ~3 months by manual cleanup; this log is not automated.
+
+### 2026-12-19 — Set artwork and reviewed membership
+
+- [#6](https://github.com/jaydee829/stl-curator/issues/6) and [#4](https://github.com/jaydee829/stl-curator/issues/4) — Added reviewed set membership, explicit root artwork evidence, release sheets and one representative image per member as fallback.

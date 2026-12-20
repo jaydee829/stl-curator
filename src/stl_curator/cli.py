@@ -41,6 +41,16 @@ def rebuild(config: Path = typer.Option(Path("config.toml"), "--config")) -> Non
     typer.echo(f"restored {n} groups from vault")
 
 
+@app.command("set-art")
+def set_art(store_root: Annotated[Path, typer.Option("--store-root")]) -> None:
+    """List root-level group presentation image evidence for private set decisions."""
+    import json
+
+    from stl_curator.catalog_art import root_candidates
+
+    typer.echo(json.dumps(root_candidates(store_root), indent=2))
+
+
 @app.command("catalog")
 def catalog(
     store_root: Annotated[Path, typer.Option("--store-root", help="Read-only model store")],

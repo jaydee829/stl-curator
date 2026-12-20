@@ -76,6 +76,13 @@ class CatalogSet:
     id: str
     title: str
     creator_link: str | None = None
+    preview: str | None = None
+    original: str | None = None
+
+
+def member_preview(item: CatalogItem) -> str | None:
+    """Choose one representative image without repeating a pose gallery."""
+    return item.preview or next((p.preview for p in item.poses if p.preview), None)
 
 
 def _check_id(value: str) -> None:
@@ -553,10 +560,16 @@ def write_catalog(
         schedule(item, "item", _item_metadata(item, catalog_set), _item_summary(item, catalog_set))
     for record_set in sorted(by_set.values(), key=lambda record: record.id):
         members[record_set.id].sort(key=lambda item: (item.title.casefold(), item.id))
-        lines = [
-            f"- [{_text(item.title)}](../items/{quote(filenames[item.id])})"
-            for item in members[record_set.id]
-        ]
+        lines = _preview_lines(record_set.preview)
+        if lines and record_set.original:
+            _preview_lines(record_set.original)
+            lines[-1] = f"[Full-size lineup](<{record_set.original}>)"
+        if lines:
+            lines.append("")
+        for item in members[record_set.id]:
+            lines.append(f"- [{_text(item.title)}](../items/{quote(filenames[item.id])})")
+            if not record_set.preview:
+                lines.extend(f"  {line}" for line in _preview_lines(member_preview(item)))
         if lines:
             lines.append("")
         schedule(record_set, "set", {}, lines)
