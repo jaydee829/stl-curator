@@ -13,6 +13,7 @@ from urllib.parse import unquote
 import frontmatter
 import typer
 
+from stl_curator.catalog_art import root_image
 from stl_curator.catalog_command import _ordinary_chain
 from stl_curator.catalog_inventory import _id, _scan
 from stl_curator.catalog_notes import _check_relative_path
@@ -95,6 +96,12 @@ def _scan_scope(root: Path, folders: list[str]) -> dict[str, list[int]]:
 def _compare(root: Path, data: dict) -> dict[str, list[str]]:
     old = data["evidence"]
     new = _scan_scope(root, data["folders"])
+    # Only directly claimed set images may extend the scan beyond its folders.
+    machine = json.loads(data["notes"][_MACHINE]["text"])
+    for group in machine.get("sets", []):
+        for asset in group.get("sidecars", []):
+            if asset.get("preview_role") == "set" and (image := root_image(root, asset["path"])):
+                new.update(_evidence(image))
     return {
         "added": sorted(new.keys() - old.keys()),
         "missing": sorted(old.keys() - new.keys()),
@@ -126,8 +133,15 @@ def _validate(data: dict) -> None:
         images = re.findall(r"!\[\[([^\]|]+)", note["text"])
         images.extend(re.findall(r"!\[[^\]]*\]\(<?\.\./Images/([^>)]+)", note["text"]))
         for image in images:
-            if "Images/" + PurePosixPath(unquote(image.rstrip("\\"))).name not in data["assets"]:
-                raise ValueError(f"Missing image {image} in {name}")
+            target = unquote(image.rstrip("\\")).partition("#")[0]
+            if PurePosixPath(target).suffix.lower() not in _MEDIA:
+                continue
+            if "/" in target:
+                found = target in data["assets"] or "Images/" + target in data["assets"]
+            else:
+                found = sum(PurePosixPath(p).name == target for p in data["assets"]) == 1
+            if not found:
+                raise ValueError(f"Missing image or ambiguous reference {image} in {name}")
     claimed = set()
     seen = set()
     for item in members["items"]:

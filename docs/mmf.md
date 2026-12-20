@@ -21,8 +21,8 @@ uv run stl-curator mmf-import --library owned.csv --vault PRIVATE_VAULT
 ```
 
 Review the reported references and similar names before writing. The first owned
-row per object ID wins. Exact IDs in `mmf_id` or `mmf` in notes directly under
-`Models/`, `catalog/items/` or `MMF/` suppress new notes. A reference may be a
+row per object ID wins. Exact IDs in `mmf_id` or `mmf` in notes anywhere under
+`Models/`, `Sets/`, `catalog/items/`, `catalog/sets/` or `MMF/` suppress new notes. A reference may be a
 bundle link on a single component. It does not establish local completeness.
 Similar titles trigger a warning only and are never automatically merged.
 

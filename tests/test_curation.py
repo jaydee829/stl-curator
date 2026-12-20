@@ -179,3 +179,66 @@ def test_monitor_reports_removal_and_honors_old_receipt(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="missing"):
         replay(root, bundle, out)
     assert note.read_bytes() == original
+
+
+def test_monitor_only_explicit_root_artwork(tmp_path: Path) -> None:
+    root, vault, bundle = fixture(tmp_path)
+    photo = root / "Patrol.jpg"
+    photo.write_bytes(b"original")
+    path = vault / "Records/Machine inventory.json"
+    scan = json.loads(path.read_bytes())
+    scan["sets"] = [
+        {
+            "sidecars": [
+                {
+                    "path": photo.name,
+                    "kind": "image",
+                    "preview_role": "set",
+                    "size": photo.stat().st_size,
+                    "mtime_ns": photo.stat().st_mtime_ns,
+                }
+            ]
+        }
+    ]
+    path.write_text(json.dumps(scan))
+    record(root, vault, bundle)
+    (root / "Other.jpg").touch()
+    assert not any(changes(root, bundle).values())
+    replay(root, bundle, tmp_path / "new")
+    photo.write_bytes(b"replacement")
+    assert changes(root, bundle)["changed"] == [photo.name]
+    photo.unlink()
+    assert changes(root, bundle)["missing"] == [photo.name]
+
+
+def test_note_embeds_and_nested_media(tmp_path: Path) -> None:
+    root, vault, bundle = fixture(tmp_path)
+    (vault / "Images/poses").mkdir()
+    (vault / "Images/poses/b.jpg").touch()
+    page = vault / "Start Here.md"
+    page.write_text("![[Forest#Details]] ![[Images/poses/b.jpg]]")
+    record(root, vault, bundle)
+    page.write_text("![[Images/missing/pose.jpg]]")
+    with pytest.raises(ValueError, match="image"):
+        record(root, vault, tmp_path / "invalid")
+
+
+def test_mmf_nested_id_and_reserved_set_title(tmp_path: Path) -> None:
+    from typer.testing import CliRunner
+
+    from stl_curator.cli import app
+
+    _, vault, _ = fixture(tmp_path)
+    folder = vault / "MMF/Creator"
+    folder.mkdir(parents=True)
+    (folder / "Saved.md").write_text("---\nmmf_id: 42\n---\n")
+    library = tmp_path / "owned.csv"
+    library.write_text(
+        "title,mmf,owned\nSaved,https://www.myminifactory.com/object/42,true\nForest,https://www.myminifactory.com/object/43,true\n"
+    )
+    result = CliRunner().invoke(
+        app, ["mmf-import", "--library", str(library), "--vault", str(vault)]
+    )
+    assert result.exit_code == 0, result.output
+    (added,) = list((vault / "MMF").glob("*.md"))
+    assert added.name != "Forest.md"

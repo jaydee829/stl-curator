@@ -74,14 +74,25 @@ def _library(path: Path) -> dict[int, dict]:
 def _index(vault: Path) -> tuple[dict[int, list[Path]], dict[Path, str]]:
     references = defaultdict(list)
     titles = {}
-    for folder in (vault / "Models", vault / "catalog/items", vault / "MMF"):
+    pending = [
+        vault / "Models",
+        vault / "catalog/items",
+        vault / "MMF",
+        vault / "Sets",
+        vault / "catalog/sets",
+    ]
+    while pending:
+        folder = pending.pop()
         _ordinary_chain(folder)
         if not folder.exists():
             continue
         for path in sorted(folder.iterdir()):
+            _ordinary_chain(path)
+            if path.is_dir():
+                pending.append(path)
+                continue
             if path.suffix.lower() != ".md":
                 continue
-            _ordinary_chain(path)
             if not path.is_file():
                 raise ValueError(f"Expected ordinary note at {path}")
             post = frontmatter.loads(path.read_text(encoding="utf-8-sig"))
@@ -105,6 +116,7 @@ def _import(library: Path, vault: Path, dry_run: bool) -> None:
     references, titles = _index(vault)
     folder = vault / "MMF"
     occupied = {p.name.casefold() for p in titles}
+    occupied.update(p.name.casefold() for p in vault.glob("*.md"))
     planned = {}
     for identity, meta in rows.items():
         if identity in references:
