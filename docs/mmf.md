@@ -70,3 +70,46 @@ larger release. The matcher relies on caller-supplied evidence.
 The owned library importer also recognizes positive object IDs in a
 `mmf_pose_ids` mapping from pose names to IDs. A component's `mmf_bundle` URL
 is reported separately and allows an owned bundle to receive its own note.
+
+## Match models to release inventories
+
+Keep release evidence private. For each listing, copy only the creator's inventory
+lines into `entries` as an array or newline-separated string. Supply the scope of
+ownership from the library. Use `false` for public listings without verified access.
+Include competing releases in the same batch so the matcher can detect reprints.
+
+```json
+[
+  {
+    "title": "Coastal Adventures",
+    "creator": "Example Studio",
+    "url": "https://www.myminifactory.com/object/3d-print-coastal-adventures-101",
+    "owned": true,
+    "profile": "numbered",
+    "entries": ["007 - Sea Witch (Large)", "008 - Sea Witch Casting (Large)"]
+  }
+]
+```
+
+```sh
+uv run stl-curator mmf-releases --vault PRIVATE_VAULT --releases releases.json
+```
+
+Choose the profile per creator and release. The default `numbered` profile compares
+the integer prefix and all words in the folder label. The `legacy` profile accepts
+unnumbered inventory lines and requires the same explicit parenthesized size and
+name on both sides. Both check the creator, ignore case and punctuation, and
+require a unique entry for every source folder in one release.
+
+Models can share the same reviewed folder. Distinct folders claiming one entry,
+partial coverage, duplicate labels, reprints and conflicting release IDs need
+review. The matcher checks `source_folder` and `source_folders` and can also recover
+folder assignments from the paired private records `Records/Curated membership.json`
+and `Records/Source folders.json`. Keep those records current with the model notes.
+Run the command on a consistent vault snapshot.
+
+Save the JSON report alongside each private edition for replay. It includes the
+input releases, relative note paths, evidence, reasons, rule version and confidence.
+Membership is separate from gallery or product identity. A verified release can
+confer ownership through that release only. It says nothing about an individual
+purchase or current file availability. Neither command writes to the vault.
