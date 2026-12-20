@@ -45,3 +45,9 @@ This project maintains institutional knowledge in `docs/project_notes/` for cons
 - **Always include dates** for temporal context
 - **Include URLs** for tickets, documentation, monitoring dashboards
 - **Manual cleanup** of old entries is expected (not automated)
+
+## Pull request review
+
+- Before reporting work complete or requesting a merge, verify CI and read the automated review for the current head commit. Check review summaries, inline threads, PR conversation, bot reactions and check annotations.
+- If no review has arrived, request the configured automated review and follow up. A green build or an empty thread list alone does not confirm review.
+- Evaluate findings, fix valid issues, rerun relevant checks and confirm review of the updated commit. Explain any outstanding findings or unavailable review and keep the PR pending.
