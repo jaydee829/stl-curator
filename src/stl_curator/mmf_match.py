@@ -21,11 +21,13 @@ def _folders(note: dict) -> list[str]:
     many = note.get("source_folders", [])
     if not isinstance(many, list) or not all(isinstance(n, str) for n in many):
         return []
-    return list(
-        dict.fromkeys(
-            many + [note[k] for k in ("source", "source_folder") if isinstance(note.get(k), str)]
-        )
-    )
+    single = note.get("source_folder")
+    return list(dict.fromkeys(many + ([single] if isinstance(single, str) else [])))
+
+
+def _creator(note: dict) -> tuple[str, ...]:
+    value = note.get("creator")
+    return _tokens(value) if isinstance(value, str) else ()
 
 
 def _targets(vault: Path, index: ListingIndex) -> dict[Path, list[str]]:
@@ -46,8 +48,7 @@ def _targets(vault: Path, index: ListingIndex) -> dict[Path, list[str]]:
             aliases = {key, key.removeprefix("Sets/")}
             children = [p for alias in sorted(aliases) for p in members[f"[[{alias}]]"]]
             if children and all(
-                targets[p] and index.notes[p].get("creator") == note.get("creator")
-                for p in children
+                targets[p] and _creator(index.notes[p]) == _creator(note) for p in children
             ):
                 folders = list(dict.fromkeys(f for p in children for f in targets[p]))
         targets[path] = folders
@@ -109,9 +110,7 @@ def match_listings(vault: Path, rows: list[dict]) -> list[dict]:
         complete = []
         for path, signature in evidence.items():
             meta = index.notes[path]
-            if not isinstance(meta.get("creator"), str) or _tokens(meta["creator"]) != _tokens(
-                creator
-            ):
+            if _creator(meta) != _tokens(creator):
                 continue
             if any(k[0] in numbers for k in signature) or (
                 isinstance(row.get("title"), str)

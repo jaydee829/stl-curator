@@ -115,3 +115,18 @@ def test_alternate_views_require_the_original_label(tmp_path: Path) -> None:
     assert match(tmp_path, listing("071-mystic.jpg", "071-mystic-1.jpg"))[0]["status"] == "matched"
     assert match(tmp_path, listing("071-mystic-1.jpg"))[0]["status"] == "review"
     assert match(tmp_path, listing("071-mystic.jpg", "071-other-1.jpg"))[0]["status"] == "review"
+
+
+def test_source_category_is_not_a_folder(tmp_path: Path) -> None:
+    note(tmp_path, "Mystic", ["071 - Mystic"], "source: patreon\n")
+    assert match(tmp_path, listing("071-mystic.jpg"))[0]["status"] == "matched"
+
+
+def test_member_creators_use_same_normalization_as_listings(tmp_path: Path) -> None:
+    note(tmp_path, "Patrol", [], kind="Sets")
+    path = note(tmp_path, "Guard", ["11 - Guard"], 'set: "[[Patrol]]"\n')
+    row = listing("11-guard.png", scope="set")
+    path.write_text(path.read_text().replace("Test Studio", "TEST-Studio"))
+    assert match(tmp_path, row)[0]["status"] == "matched"
+    path.write_text(path.read_text().replace("TEST-Studio", "Another Studio"))
+    assert match(tmp_path, row)[0]["status"] == "review"
