@@ -5,7 +5,9 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from pathlib import PurePosixPath
 
-_SUPPORT = re.compile(r"[\s|/(–—-]+(?:professionally\s+)?(?:pre[\s-]*)?supported[!.)\s]*$", re.IGNORECASE)
+_SUPPORT = re.compile(
+    r"[\s|/(–—-]+(?:professionally\s+)?(?:pre[\s-]*)?supported[!.)\s]*$", re.IGNORECASE
+)
 
 
 def _key(label: str) -> str:
