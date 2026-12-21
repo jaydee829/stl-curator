@@ -21,3 +21,18 @@ A `chitubox` suggestion identifies a project worth checking. Inspect the actual 
 Open a local project in binary mode and pass the stream at byte zero to `stl_curator.chitubox_preview.read_preview` to get a Pillow image. The reader accepts a 400 × 300 embedded preview in the supported run-length layout. For a single-model file, rewind and use `read_model` to obtain the stored triangles without supports or plate transforms. The latter requires a terminal float32 triangle block of at most two million faces. Both readers raise `ValueError` on unsupported layouts.
 
 Use `ordered_match(project_triangles, stl_triangles)` when the source names agree. For ordered meshes of at least 100 triangles it checks every vertex after rigid alignment within 0.0001 mm per coordinate. A negative result can reflect reordering or scaling. Keep the source STL and every slicer project separately, even for matching geometry.
+
+## Review projects against their source files
+
+```shell
+uv run stl-curator project-review --store-root /data/models --owners file-notes.json --credits creator-credits.json
+```
+
+This optional pass reads the mapped files and prints a private JSON report. It leaves the vault, source files and ownership map untouched. The separate `preview-plan` command still reads metadata only.
+
+- Prefer the stored source mesh for an unobstructed view. Fall back to inspecting the thumbnail for projects without a readable single model. An unreadable project is unavailable. Missing artwork leaves identity open.
+- Use the embedded STL label only to select a unique mapped file in the same folder. Compare case, underscores and spaces consistently. Ignore labels containing paths. Ambiguous or missing candidates remain unresolved.
+- Check all ordered triangle vertices after rigid alignment. If that fails, test a single positive uniform scale, reporting project size divided by STL size. For example, 0.5 means half scale. Reflections, shape changes and reordered vertices cannot establish a match through this rule. Preserve separate print configurations. Binary STLs are limited to 3.2 million faces and text STLs to 32 MiB.
+- Supply optional reviewed credits in the form `{"confirmed":{"Models/Guard v4":{"creator":"HeroForge"}}}`. The report canonicalizes HeroForge to Hero Forge. Suggest credits only for explicitly versioned filenames with the same base name and parent folder, such as Guard v4 and Guard v5 1. Conflicting credits or creator signals block a suggestion. Keep each version and its own geometry separate. A project extension or matching filename alone cannot establish a creator.
+
+For missing MMF artwork, `stl_curator.duplicate_art.mmf_artwork_retry` can suggest a direct asset URL for a double-encoded space in a recognized image path. The helper does no fetching. Retain the original link and verify the picture. Shared artwork and support-obscured thumbnails require independent evidence.

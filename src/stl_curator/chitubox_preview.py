@@ -47,10 +47,10 @@ def read_preview(stream: BinaryIO) -> Image.Image:
     return Image.frombytes("RGB", (width, height), bytes(pixels))
 
 
-def read_model(stream: BinaryIO) -> np.ndarray:
+def read_project(stream: BinaryIO) -> tuple[str, np.ndarray]:
     """Read source triangles from a single-model Chitubox project for preview.
 
-    Requires a seekable binary stream at byte zero. Returns millimetre triangles
+    Requires a seekable binary stream at byte zero. Returns the embedded label and millimetre triangles
     in source coordinates without plate transforms or generated supports.
     Raises ValueError for unsupported layouts. Never follows embedded filenames.
     """
@@ -86,25 +86,48 @@ def read_model(stream: BinaryIO) -> np.ndarray:
     triangles = np.frombuffer(data, dtype="<f4").reshape(-1, 3, 3)
     if not np.isfinite(triangles).all():
         raise ValueError("Nonfinite triangle coordinates")
-    return triangles
+    try:
+        name = record[:256].split(b"\0", 1)[0].decode("utf-8")
+    except UnicodeDecodeError:
+        name = ""
+    return name, triangles
 
 
-def ordered_match(first: np.ndarray, second: np.ndarray) -> bool:
-    """Check every corresponding vertex in two ordered meshes after rigid alignment.
+def read_model(stream: BinaryIO) -> np.ndarray:
+    """Return the stored model, ignoring the embedded filename."""
+    return read_project(stream)[1]
 
-    False is inconclusive for reordered, rescaled or remeshed models. True
-    establishes matching source geometry only, independent of slicer settings.
+
+def ordered_scale(first: np.ndarray, second: np.ndarray) -> float | None:
+    """Return second-to-first uniform scale, or None for inconclusive evidence.
+
+    Test rigid alignment first. For a scale variant, require the same residual
+    tolerance in both coordinate systems to reject nearly collapsed meshes.
     """
     if first.shape != second.shape or first.shape[1:] != (3, 3) or len(first) < 100:
-        return False
+        return None
     if not np.isfinite(first).all() or not np.isfinite(second).all():
-        return False
+        return None
     x, y = (mesh.reshape(-1, 3).astype(float) for mesh in (first, second))
-    a, b = x.mean(0), y.mean(0)
-    x -= a
-    y -= b
+    x -= x.mean(0)
+    y -= y.mean(0)
     u, s, v = np.linalg.svd(x.T @ y)
     rotation = u @ v
     if s[-1] <= 1e-10 or np.linalg.det(rotation) < 0:
-        return False
-    return bool(np.max(np.abs(x @ rotation - y)) <= 0.0001)
+        return None
+    aligned = x @ rotation
+    if np.max(np.abs(aligned - y)) <= 0.0001:
+        return 1.0
+    scale = float(np.linalg.norm(y) / np.linalg.norm(x))
+    if (
+        np.isfinite(scale)
+        and scale > 0
+        and np.max(np.abs(aligned * scale - y)) <= 0.0001 * min(1, scale)
+    ):
+        return scale
+    return None
+
+
+def ordered_match(first: np.ndarray, second: np.ndarray) -> bool:
+    """Check same-scale geometry, retaining scaled variants for separate review."""
+    return ordered_scale(first, second) == 1.0
