@@ -25,6 +25,7 @@ from stl_curator.catalog_notes import (
     CatalogItem,
     CatalogPose,
     CatalogSet,
+    _publish_note,
     _text,
     item_filenames,
     member_preview,
@@ -76,15 +77,19 @@ _REVIEW_BLOCK = re.compile(
 
 def _write_review(path: Path, content: str) -> None:
     _ordinary_chain(path.absolute())
-    prior = path.read_text(encoding="utf-8") if path.exists() else ""
+    original = path.read_bytes() if path.exists() else None
+    prior = (original or b"").decode("utf-8").replace("\r\n", "\n")
     digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
     block = f"<!-- catalog:review {digest} -->\n{content}<!-- /catalog:review -->"
     for match in _REVIEW_BLOCK.finditer(prior):
         if hashlib.sha256(match[2].encode("utf-8")).hexdigest() == match[1]:
-            _write_report(path, prior[: match.start()] + block + prior[match.end() :], replace=True)
-            return
-    # Keep existing feedback, including annotations inside an older generated report.
-    _write_report(path, block + "\n\n" + prior, replace=True)
+            updated = prior[: match.start()] + block + prior[match.end() :]
+            break
+    else:
+        # Keep feedback even inside an annotated older report.
+        updated = block + "\n\n" + prior
+    if updated != prior:
+        _publish_note(path, updated.encode("utf-8"), original, path.parent.parent)
 
 
 _ITEM_SIZE = re.compile(r"\((tiny|small|medium|large|huge|gigantic)\)", re.IGNORECASE)
@@ -368,6 +373,8 @@ def run_catalog(
         "[Full inventory and unresolved groups](inventory.json)",
         "",
     ]
+    if (vault / "catalog" / "History.md").is_file():
+        index.extend(["[Reviewed history](History.md)", ""])
     _write_report(vault / "catalog" / "Index.md", "\n".join(index), replace=True)
     _write_report(
         vault / "Start Here.md",

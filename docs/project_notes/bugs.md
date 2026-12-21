@@ -55,3 +55,5 @@ Example:
 
 - [#16](https://github.com/jaydee829/stl-curator/issues/16) — Enrichment repeated a successful match when ownership or a target page blocked the link. Report each guard separately and test the model-specific reason.
 - 2026-12-21 — A multipart comparison showed a supported base. Rank the assembly, body and head before isolated accessories and test full models labeled with or without a base.
+
+- 2026-12-21 — [#6](https://github.com/jaydee829/stl-curator/issues/6) — Preserve late item, set and review edits with exclusive publication and recoverable originals. Prefer manual sizes over new inference.

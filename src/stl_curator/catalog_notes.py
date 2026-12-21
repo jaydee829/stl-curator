@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path, PurePosixPath
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, mkdtemp
 from urllib.parse import quote, unquote, urlsplit
 
 import frontmatter
@@ -269,7 +270,11 @@ def _yaml(metadata: dict) -> str:
     return frontmatter.dumps(post).rstrip("\n")
 
 
-def _merge_metadata(current: dict, previous: dict, generated: dict) -> dict:
+def _is_size(tag: object) -> bool:
+    return isinstance(tag, str) and tag.casefold().removeprefix("#").startswith("size/")
+
+
+def _merge_metadata(current: dict, previous: dict, generated: dict, path: Path) -> dict:
     old = previous["metadata"]
     new = generated["metadata"]
     locked = set(previous.get("manual_fields", []))
@@ -292,7 +297,16 @@ def _merge_metadata(current: dict, previous: dict, generated: dict) -> dict:
                 tag for tag in previous.get("manual_tags_removed", []) if tag not in added
             ]
             user_removed.extend(tag for tag in removed if tag not in user_removed)
-            wanted = [tag for tag in new.get(key, []) if tag not in user_removed] + user_added
+            sizes = {tag.casefold().removeprefix("#") for tag in user_added if _is_size(tag)}
+            if len(sizes) > 1:
+                raise ValueError(
+                    f"Conflicting manual size tags in {path.name}. Keep one size and rerun."
+                )
+            wanted = [
+                tag
+                for tag in new.get(key, [])
+                if tag not in user_removed and not (sizes and _is_size(tag))
+            ] + user_added
             merged[key] = [tag for tag in value if tag in wanted]
             merged[key].extend(tag for tag in wanted if tag not in merged[key])
             for field, tags in (
@@ -317,22 +331,27 @@ def _merge_metadata(current: dict, previous: dict, generated: dict) -> dict:
 
 
 def _merge_note(
-    path: Path, previous: dict | None, generated: dict, block: str, folder_uri: str | None = None
+    path: Path,
+    original: bytes | None,
+    previous: dict | None,
+    generated: dict,
+    block: str,
+    folder_uri: str | None = None,
 ) -> str:
     meta = generated["metadata"]
-    if not path.exists():
+    if original is None:
         return f"{_yaml(meta)}\n\n{block}\n"
     if previous is None:
         raise ValueError(f"Refusing to overwrite unmanaged catalog note: {path}")
     # Keep unrelated prose bytes and existing YAML formatting when fields do not change.
-    text = path.read_bytes().decode("utf-8")
+    text = original.decode("utf-8")
     newline = "\r\n" if "\r\n" in text else "\n"
     normalized = text.replace("\r\n", "\n")
     header = _YAML.match(normalized)
     if header is None:
         return text
     current = frontmatter.loads(header[0]).metadata
-    new_meta = _merge_metadata(current, previous, generated)
+    new_meta = _merge_metadata(current, previous, generated, path)
     if folder_uri and new_meta != meta:
         original_header = "\n".join(_review_header(meta, folder_uri))
         effective_header = "\n".join(_review_header(new_meta, folder_uri))
@@ -368,9 +387,43 @@ def _atomic_write(path: Path, data: bytes) -> None:
         try:
             out.write(data)
             out.close()
-            temporary.replace(path)
+            if path.suffix.lower() == ".md":
+                # A save can claim the name between displacement and publication.
+                if os.name == "nt":
+                    temporary.rename(path)
+                else:
+                    path.hardlink_to(temporary)
+            else:
+                temporary.replace(path)
         finally:
             temporary.unlink(missing_ok=True)
+
+
+def _publish_note(path: Path, payload: bytes, before: bytes | None, root: Path) -> None:
+    """Keep the displaced file, including writes via still-open editor handles."""
+    _check_output_path(path, root)
+    conflict = f"Catalog note changed during publication. Review {path} and retry."
+    backup = None
+    if before is not None:
+        recovery = root / "catalog" / "recovery"
+        _check_output_path(recovery, root)
+        recovery.mkdir(exist_ok=True)
+        if not path.is_file() or path.read_bytes() != before:
+            raise ValueError(conflict)
+        backup = Path(mkdtemp(dir=recovery)) / (path.stem + ".bak")
+        path.rename(backup)
+    try:
+        if backup is not None and backup.read_bytes() != before:
+            raise ValueError(conflict)
+        _atomic_write(path, payload)
+    except (OSError, ValueError) as exc:
+        if backup is not None:
+            if not path.exists() and not path.is_symlink():
+                _atomic_write(path, backup.read_bytes())
+            raise ValueError(f"{conflict} Previous file saved at {backup}.") from exc
+        if not isinstance(exc, FileExistsError):
+            raise
+        raise ValueError(conflict) from exc
 
 
 def item_filenames(vault_root: Path) -> dict[str, str]:
@@ -463,7 +516,9 @@ def write_catalog(
         filenames[identity] = filename
         occupied.add(filename.casefold())
     changes: dict[Path, bytes] = {}
+    originals: dict[Path, bytes | None] = {}
     pending_updates: dict[Path, tuple[Path, bytes]] = {}
+    initial: dict[Path, Path] = {}
 
     def schedule(
         record: CatalogItem | CatalogSet, kind: str, extra: dict, lines: list[str]
@@ -474,6 +529,8 @@ def write_catalog(
         note = catalog / f"{kind}s" / filename
         for path in (manifest, note):
             _check_output_path(path, root)
+            originals[path] = path.read_bytes() if path.exists() else None
+        before = originals[note]
         metadata = {
             "id": record.id,
             "kind": kind,
@@ -488,11 +545,12 @@ def write_catalog(
             lines = _review_header(metadata, folder_uri) + lines
         block = _block(record.title, lines, manifest_name)
         previous = None
-        if manifest.exists():
-            prior = json.loads(manifest.read_bytes())
+        saved_manifest = originals[manifest]
+        if saved_manifest is not None:
+            prior = json.loads(saved_manifest)
             if prior["schema_version"] != 1 or prior["id"] != record.id or prior["kind"] != kind:
                 raise ValueError(f"Unexpected catalog manifest schema or identity: {manifest}")
-            if kind == "item" and not note.exists():
+            if kind == "item" and before is None:
                 prior_path = prior.get("note_path", f"catalog/items/{record.id}.md")
                 _check_relative_path(prior_path)
                 old_note = root / prior_path
@@ -501,9 +559,13 @@ def write_catalog(
                         f"Cannot confirm item identity for {prior_path}. Restore its id and kind before retrying."
                     )
             previous = prior["generated"]
-            if "pending_note" in prior and note.exists():
+            if "pending_note" in prior:
+                if before is None:
+                    raise ValueError(
+                        f"Interrupted update. Check catalog/recovery before restoring {note}."
+                    )
                 pending = prior["pending_note"]
-                actual = hashlib.sha256(note.read_bytes()).hexdigest()
+                actual = hashlib.sha256(before).hexdigest()
                 if actual == pending["before"]:
                     previous = pending["previous_generated"]
                 elif actual != pending["after"]:
@@ -526,9 +588,9 @@ def write_catalog(
                     part.pop("pose", None)
         if kind == "set":
             detail["item_ids"] = [item.id for item in members[record.id]]
-        note_data = _merge_note(note, previous, detail["generated"], block, folder_uri).encode(
-            "utf-8"
-        )
+        note_data = _merge_note(
+            note, before, previous, detail["generated"], block, folder_uri
+        ).encode("utf-8")
         manifest_data = (
             json.dumps(detail, allow_nan=False, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
         ).encode("utf-8")
@@ -536,16 +598,17 @@ def write_catalog(
         outputs = [(note, note_data), (manifest, manifest_data)]
         if previous is None:
             outputs.reverse()
+            initial[note] = manifest
         for path, payload in outputs:
-            if not path.exists() or path.read_bytes() != payload:
+            if originals[path] != payload:
                 changes[path] = payload
-        if previous is not None and note.exists() and note in changes and manifest in changes:
+        if previous is not None and before is not None and note in changes and manifest in changes:
             # Record both baselines before replacing an existing note. A retry can
             # then distinguish the old/new generated content from a human edit.
             pending_detail = {
                 **detail,
                 "pending_note": {
-                    "before": hashlib.sha256(note.read_bytes()).hexdigest(),
+                    "before": hashlib.sha256(before).hexdigest(),
                     "after": hashlib.sha256(note_data).hexdigest(),
                     "previous_generated": previous,
                 },
@@ -578,5 +641,20 @@ def write_catalog(
             if path in pending_updates:
                 manifest, recovery = pending_updates[path]
                 _atomic_write(manifest, recovery)
-            _atomic_write(path, payload)
+            if path.suffix.lower() != ".md":
+                _atomic_write(path, payload)
+                continue
+            try:
+                _publish_note(path, payload, originals[path], root)
+            except (ValueError, OSError):
+                if path in initial:
+                    manifest = initial[path]
+                    if manifest.read_bytes() == changes[manifest]:
+                        manifest.unlink()
+                if path in pending_updates:
+                    manifest, recovery = pending_updates[path]
+                    prior_bytes = originals[manifest]
+                    if prior_bytes is not None and manifest.read_bytes() == recovery:
+                        _atomic_write(manifest, prior_bytes)
+                raise
     return list(changes)

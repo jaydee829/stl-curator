@@ -99,3 +99,13 @@ Use the keys from the reviewed items. Each item can belong to one set. Omit
 `preview` for the member gallery. Keep prior set keys on reruns. Missing or changed
 root evidence pauses publication until reviewed. The full-size link needs the
 store mounted and refreshes on regeneration.
+
+## Preserve manual changes
+
+A manually added size takes precedence when a size first becomes available from the scanner. Multiple manual sizes pause generation and identify the note to review. Other tags remain multivalued.
+
+Use one catalog writer at a time. Version the vault and pause Obsidian sync during generation. The index and inventory are generated outputs. Keep annotations in item, set or review notes. Publication is per note, so an interrupted batch can include earlier successful updates.
+
+The writer checks the bytes it planned against, moves the old Markdown file to a unique folder under `catalog/recovery` with a `.bak` extension, then publishes only if the note path is free. The backup retains writes through an open file handle. If another save wins the path, compare the note and the backup before retrying. For interruption after displacement, restore the appropriate backup to the original note path before retrying. Keep these private files until you verify the result. Backups are never pruned automatically. On POSIX the filesystem must support hard links.
+
+For earlier inventories and reviewed splits or joins follow [catalog history](catalog-history.md).
