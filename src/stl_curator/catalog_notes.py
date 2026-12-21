@@ -269,7 +269,11 @@ def _yaml(metadata: dict) -> str:
     return frontmatter.dumps(post).rstrip("\n")
 
 
-def _merge_metadata(current: dict, previous: dict, generated: dict) -> dict:
+def _is_size(tag: object) -> bool:
+    return isinstance(tag, str) and tag.casefold().removeprefix("#").startswith("size/")
+
+
+def _merge_metadata(current: dict, previous: dict, generated: dict, path: Path) -> dict:
     old = previous["metadata"]
     new = generated["metadata"]
     locked = set(previous.get("manual_fields", []))
@@ -292,7 +296,16 @@ def _merge_metadata(current: dict, previous: dict, generated: dict) -> dict:
                 tag for tag in previous.get("manual_tags_removed", []) if tag not in added
             ]
             user_removed.extend(tag for tag in removed if tag not in user_removed)
-            wanted = [tag for tag in new.get(key, []) if tag not in user_removed] + user_added
+            sizes = {tag.casefold().removeprefix("#") for tag in user_added if _is_size(tag)}
+            if len(sizes) > 1:
+                raise ValueError(
+                    f"Conflicting manual size tags in {path.name}. Keep one size and rerun."
+                )
+            wanted = [
+                tag
+                for tag in new.get(key, [])
+                if tag not in user_removed and not (sizes and _is_size(tag))
+            ] + user_added
             merged[key] = [tag for tag in value if tag in wanted]
             merged[key].extend(tag for tag in wanted if tag not in merged[key])
             for field, tags in (
@@ -332,7 +345,7 @@ def _merge_note(
     if header is None:
         return text
     current = frontmatter.loads(header[0]).metadata
-    new_meta = _merge_metadata(current, previous, generated)
+    new_meta = _merge_metadata(current, previous, generated, path)
     if folder_uri and new_meta != meta:
         original_header = "\n".join(_review_header(meta, folder_uri))
         effective_header = "\n".join(_review_header(new_meta, folder_uri))
