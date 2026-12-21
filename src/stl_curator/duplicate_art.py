@@ -1,5 +1,6 @@
 """Compare reviewer-supplied artwork across repeated catalog titles."""
 
+import re
 from collections import defaultdict
 from collections.abc import Mapping
 from hashlib import sha256
@@ -75,3 +76,19 @@ def title_artwork(notes: Mapping[str, dict], images: Mapping[str, Image.Image]) 
                 }
             )
     return rows
+
+
+def mmf_artwork_retry(url: str) -> str | None:
+    """Suggest a direct MMF artwork URL after a double-encoded space failed.
+
+    No network access. Retain the original URL and verify the returned image.
+    """
+    if url.startswith("https://images2.myminifactory.com/") and url.endswith("@webp"):
+        url = url[:-5].partition("/plain/")[2]
+    if "%2520" not in url or not re.fullmatch(
+        r"https://assets\.myminifactory\.com/object-images/[A-Za-z0-9_-]+/images/(?:[A-Za-z0-9_.()-]|%2520|%20)+\.(?:png|jpe?g|webp)",
+        url,
+        re.IGNORECASE | re.ASCII,
+    ):
+        return None
+    return url.replace("%2520", "%20")

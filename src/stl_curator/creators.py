@@ -3,8 +3,10 @@
 import re
 from collections import defaultdict
 from collections.abc import Iterable
+from pathlib import PurePosixPath
 
 _NAMES = {
+    "Hero Forge": ("HeroForge",),
     "Artisan Guild": ("AG",),
     "Archvillain Games": ("AvG",),
     "Rescale Miniatures": ("Lord of the Print", "LotP"),
@@ -39,3 +41,44 @@ def creator_signals(paths: Iterable[str]) -> dict[str, list[str]]:
                     hits[canonical].add(path)
                     break
     return {name: sorted(hits[name]) for name in sorted(hits)}
+
+
+def version_credits(owners: dict[str, str], confirmed: dict[str, str]) -> list[dict]:
+    """Suggest credits for explicitly versioned sibling files without merging notes.
+
+    Use a reviewed mapping of note IDs to creators. Suppress ambiguous families,
+    including notes that appear under multiple versioned titles.
+    """
+    families = defaultdict(set)
+    membership = defaultdict(set)
+    for path, note in owners.items():
+        p = PurePosixPath(path)
+        if p.suffix.lower() not in {".stl", ".chitubox", ".lys"}:
+            continue
+        stem = " ".join(re.split(r"[\s_]+", p.stem.casefold()))
+        match = re.fullmatch(
+            r"(.+?) +v(?:ersion *)?[0-9]+(?:[. ][0-9]+)*(?: (?:sup|supported|unsupported))?", stem
+        )
+        if match:
+            family = (p.parent.as_posix(), match[1])
+            families[family].add(note)
+            membership[note].add(family)
+    rows = []
+    for _, group in sorted(families.items()):
+        known = group.intersection(confirmed)
+        names = {canonical_creator(confirmed[n].strip()) for n in known}
+        if (
+            len(names) != 1
+            or not all(names)
+            or known == group
+            or any(len(membership[n]) > 1 for n in group)
+        ):
+            continue
+        creator = next(iter(names))
+        signals = creator_signals([p for p, n in owners.items() if n in group])
+        if set(signals) - {creator}:
+            continue
+        rows.append(
+            {"creator": creator, "confirmed": sorted(known), "suggest": sorted(group - known)}
+        )
+    return rows

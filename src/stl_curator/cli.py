@@ -14,6 +14,7 @@ from stl_curator.mmf_snapshot import register as register_snapshot
 from stl_curator.pipeline import ingest as run_ingest
 from stl_curator.pipeline import rebuild_cache as rebuild_cache_fn
 from stl_curator.preview_plan import register as register_preview_plan
+from stl_curator.project_review import project_review
 
 app = typer.Typer(help="STL library curator")
 app.command()(bits)
@@ -25,6 +26,7 @@ mmf_releases.register(app)
 register_snapshot(app)
 register_duplicates(app)
 register_preview_plan(app)
+app.command()(project_review)
 
 
 @app.callback()
