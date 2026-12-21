@@ -101,9 +101,10 @@ def _rank(path: PurePosixPath, size: int, title: str) -> tuple | None:
         return None
     tokens = _words(path.stem)
     words = set(tokens)
+    title_tokens = _words(title)
     named = any(
         w.isalpha() and len(w) > 1
-        for w in (words.intersection(_words(title))) - _GENERIC - _ACCESSORIES
+        for w in (words.intersection(title_tokens)) - _GENERIC - _ACCESSORIES
     )
     accessory = any(
         token in _ACCESSORIES
@@ -112,6 +113,17 @@ def _rank(path: PurePosixPath, size: int, title: str) -> tuple | None:
     )
     if ext in {".lys", ".chitubox"} and (accessory or not named):
         return None
+    # Compare part labels outside the title so a model named "Severed Head" stays whole.
+    parts = words.difference(title_tokens)
+    detail = 0
+    if parts & {"body", "torso"}:
+        detail = 2
+    elif parts & {"head", "heads"}:
+        detail = 1
+    elif parts & {"arm", "leg", "claw", "wing", "tail", "hand", "foot"}:
+        detail = -1
+    elif parts & {"base", "bases"} and not accessory:
+        detail = 3
     support = _parse(_tokens(path.stem)).support
     if support == "unknown":
         support = _parse(_tokens(path.parent.name)).support
@@ -120,9 +132,12 @@ def _rank(path: PurePosixPath, size: int, title: str) -> tuple | None:
         # A project can show just the rider. Keep qualified variants below the named assembly.
         bool(
             named
-            and tokens[:-1] == _words(title)
+            and tokens[:-1] == title_tokens
             and tokens[-1] in {"whole", "assembled", "complete"}
         ),
+        named and tokens == title_tokens,
+        named and bool(parts & {"whole", "assembled", "complete"}),
+        detail if named else 0,
         ext in {".lys", ".chitubox"},
         bool(words & {"whole", "assembled", "complete"}),
         support == "unsupported",

@@ -161,3 +161,29 @@ def test_named_assembly_beats_rider_and_riderless_variants(tmp_path: Path, proje
         },
     )
     assert report["suggestions"][0]["source"] == "Knight_Complete.stl"
+
+
+@pytest.mark.parametrize(
+    ("primary", "secondary"),
+    [
+        ("Demon_Body.lys", "Demon_HeadLeft.lys"),
+        ("Demon_Torso.stl", "Demon_ArmLeft_A.lys"),
+        ("Demon_HeadRight.chitubox", "Demon_Tail_B.lys"),
+        ("Demon_HeadLeft.stl", "Demon_Base.lys"),
+        ("Demon_Complete.stl", "Demon_Body.lys"),
+        ("Demon.lys", "Demon_Body.lys"),
+    ],
+)
+def test_multipart_preview_prefers_identifying_features(
+    tmp_path: Path, primary: str, secondary: str
+) -> None:
+    (tmp_path / "Demon.md").write_text("# Demon")
+    report = plan(
+        tmp_path,
+        {
+            primary: ("Demon", 100),
+            secondary: ("Demon", 5000),
+            "Demon_Base_Beefed.stl": ("Demon", 9000),
+        },
+    )
+    assert report["suggestions"][0]["source"] == primary
