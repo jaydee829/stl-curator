@@ -23,6 +23,7 @@ def test_duplicate_report_keeps_release_and_pose_ids_distinct(tmp_path: Path) ->
     out = tmp_path / "result"
     args = [
         "duplicates",
+        "--support-aware",
         "--store-root",
         str(store),
         "--vault",
@@ -37,6 +38,7 @@ def test_duplicate_report_keeps_release_and_pose_ids_distinct(tmp_path: Path) ->
     result = CliRunner().invoke(app, args)
     assert result.exit_code == 0, result.output
     report = json.loads((out / "duplicates.json").read_text())
+    assert report["support_geometry"] == []
     assert len(report["exact"]) == 1
     (group,) = report["catalog"]
     assert group["type"] == "identical_files"
