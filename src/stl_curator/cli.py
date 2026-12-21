@@ -6,6 +6,7 @@ from typing import Annotated
 import typer
 
 from stl_curator import curation, mmf, mmf_match, mmf_releases
+from stl_curator.bits import bits
 from stl_curator.config import load_config
 from stl_curator.duplicate_command import register as register_duplicates
 from stl_curator.mmf_enrich import register as register_mmf_enrich
@@ -15,6 +16,7 @@ from stl_curator.pipeline import rebuild_cache as rebuild_cache_fn
 from stl_curator.preview_plan import register as register_preview_plan
 
 app = typer.Typer(help="STL library curator")
+app.command()(bits)
 curation.register(app)
 mmf.register(app)
 register_mmf_enrich(app)
