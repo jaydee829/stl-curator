@@ -33,3 +33,9 @@ Add `--support-aware` to the duplicates command to compare loose binary STL file
 - **Unavailable** includes unreadable files, nonbinary STLs and files over 3.2 million faces.
 
 The pass reopens eligible files on each run, one pair at a time. See `support_geometry` in `duplicates.json` for the note and file pairs. The zero-based reference index selects the file checked against the other one. Preserve both variants and record confirmed identities separately.
+
+## Compare repeated titles visually
+
+For a separate offline review, call `stl_curator.duplicate_art.title_artwork(notes, images)`. Pass a mapping of note IDs to title, kind and an images list. Supply the corresponding open Pillow images keyed by image ID. Omit unavailable previews. The helper never follows URLs or reads paths from notes.
+
+The helper compares all note pairs with matching normalized titles across creators, including metadata-only listings. It prefers identical decoded pixels, then the lowest mean absolute RGB difference on white 64 × 64 thumbnails. A lower distance helps choose pictures for side-by-side review. It is not a probability. Shared backgrounds, promotional sheets and camera changes can mislead. Inspect distinctive sculpt features and verify model hashes, geometry or listing IDs before linking records. Missing artwork stays unresolved.

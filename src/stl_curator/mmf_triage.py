@@ -147,3 +147,67 @@ def legal_credit(text: str, creators: Iterable[str]) -> str | None:
     company = _company(start.split("\n")[-1])
     matches = {c for c in creators if company and _company(c) == company}
     return next(iter(matches)) if len(matches) == 1 else None
+
+
+def _set_title(title: str) -> tuple[str, int] | None:
+    match = re.fullmatch(r"(.+) set of ([1-9][0-9]{0,5})", _key(title))
+    return (match[1], int(match[2])) if match else None
+
+
+def _art_models(labels: Iterable[str], count: int) -> dict[str, str]:
+    if isinstance(labels, str):
+        return {}
+    names = list(labels)
+    # Support and version labels can distinguish models, so retain them here.
+    models = {" ".join(re.findall(r"[^\W_]+", name.casefold())): name for name in names}
+    return models if len(names) == len(models) == count and "" not in models else {}
+
+
+def review_set_receipt(
+    library: Mapping[int, Mapping[str, object]],
+    creator: str,
+    title: str,
+    local_models: Iterable[str],
+    listing_models: Mapping[int, Iterable[str]],
+) -> dict:
+    """Check a purchase against reviewed illustrations without assigning ownership.
+
+    Args:
+        library: Full library keyed by listing ID.
+        creator: Credited creator of the purchased set.
+        title: Receipt title with a trailing set count.
+        local_models: One stable label per distinct model in the package artwork.
+        listing_models: Labels from each listing image using the same vocabulary.
+
+    Returns:
+        Review status and candidate IDs, plus extra pictured models for a subset.
+    """
+    receipt = _set_title(title)
+    studio = canonical_creator(creator).strip().casefold()
+    candidates: dict[int, int | None] = {}
+    if receipt and studio:
+        for i, row in library.items():
+            label, credit = row.get("title"), row.get("creator")
+            if not isinstance(label, str) or not isinstance(credit, str):
+                continue
+            item = _set_title(label)
+            if (
+                _collision_key(label) == receipt[0]
+                and canonical_creator(credit).strip().casefold() == studio
+            ):
+                candidates[i] = item[1] if item and item[0] == receipt[0] else None
+    result: dict = {"status": "review", "candidates": sorted(candidates)}
+    if not receipt or len(candidates) != 1:
+        return result
+    i, count = next(iter(candidates.items()))
+    if count is None or count <= receipt[1]:
+        return result
+    local = _art_models(local_models, receipt[1])
+    listed = _art_models(listing_models.get(i, ()), count)
+    if local and local.keys() < listed.keys():
+        return {
+            **result,
+            "status": "subset",
+            "additional": [name for key, name in listed.items() if key not in local],
+        }
+    return {**result, "status": "compare_artwork"}
