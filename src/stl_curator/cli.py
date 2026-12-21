@@ -11,6 +11,7 @@ from stl_curator.config import load_config
 from stl_curator.duplicate_command import register as register_duplicates
 from stl_curator.mmf_enrich import register as register_mmf_enrich
 from stl_curator.mmf_snapshot import register as register_snapshot
+from stl_curator.monitor import monitor
 from stl_curator.pipeline import ingest as run_ingest
 from stl_curator.pipeline import rebuild_cache as rebuild_cache_fn
 from stl_curator.preview_plan import register as register_preview_plan
@@ -18,6 +19,7 @@ from stl_curator.project_review import project_review
 from stl_curator.review_followup import review_followup
 
 app = typer.Typer(help="STL library curator")
+app.command()(monitor)
 app.command()(bits)
 curation.register(app)
 mmf.register(app)
