@@ -15,9 +15,10 @@ _MESH = {".stl", ".obj", ".3mf"}
 
 def _base(path: str) -> bool:
     name = PurePosixPath(path.rsplit("!", 1)[-1])
-    return bool(_BASE.search(_key(name.stem))) or any(
-        part.casefold() == "bases" for part in name.parts[:-1]
-    )
+    stem = _key(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name.stem))
+    # Whole sculpt variants often end in "with base" or "no base".
+    stem = re.sub(r"\b(?:no|without|with|plus|and) base\b", "", stem)
+    return bool(_BASE.search(stem)) or any(part.casefold() == "bases" for part in name.parts[:-1])
 
 
 def _source(note: dict) -> dict:

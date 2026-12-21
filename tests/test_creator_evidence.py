@@ -57,3 +57,29 @@ def test_joint_parent_blocks_transfer_from_a_credited_model() -> None:
     notes = {"figure": {"creator": "AG", "set": "Kit"}, "copy": {}}
     sets = {"Kit": {"creators": ["AG", "AvG"]}}
     assert not creator_proposals(notes, sets, {}, subsets={"copy": ["figure"]})
+
+
+def test_whole_model_base_qualifiers_count_but_bases_do_not() -> None:
+    for stem in [
+        "Elf_no_base",
+        "Elf_with_base",
+        "Elf without base",
+        "Elf_nobase",
+        "ElfWithoutBase",
+    ]:
+        paths = {"A": [stem + ".stl"], "B": ["Copy/" + stem + ".stl"]}
+        assert subset_sources(
+            paths, {p: "same" for group in paths.values() for p in group}, {"A"}
+        ) == {"B": ["A"]}
+    for stem in [
+        "Base",
+        "Elf_Base",
+        "Bases/Elf",
+        "ElfBase",
+        "Elf_Base_with_rock",
+        "Elf_Base_no_base",
+    ]:
+        paths = {"A": [stem + ".stl"], "B": ["Copy/" + stem + ".stl"]}
+        assert not subset_sources(
+            paths, {p: "same" for group in paths.values() for p in group}, {"A"}
+        )
