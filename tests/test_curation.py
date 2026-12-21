@@ -349,3 +349,11 @@ def test_full_requires_explicit_archive_coverage(tmp_path: Path) -> None:
         record(root, vault, bundle, full=True)
     (folder / "exceptions.json").write_text('["release.zip"]')
     record(root, vault, bundle, full=True)
+
+
+def test_full_cannot_capture_uninventoried_archive(tmp_path: Path) -> None:
+    root, vault, bundle = full_fixture(tmp_path)
+    (root / "new.zip").write_bytes(b"zip")
+    with pytest.raises(ValueError, match="new.zip"):
+        record(root, vault, bundle, full=True)
+    assert not bundle.exists()

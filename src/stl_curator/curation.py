@@ -385,7 +385,7 @@ def record(root: Path, vault: Path, bundle: Path, *, full: bool = False) -> dict
         )
     _validate(data)
     diff = _compare(root, data)
-    if diff["missing"] or diff["changed"]:
+    if diff["missing"] or diff["changed"] or (full and diff["added"]):
         raise ValueError(f"Stale evidence: {diff}")
     bundle.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=bundle.parent) as temp:
