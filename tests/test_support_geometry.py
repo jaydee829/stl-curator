@@ -87,3 +87,19 @@ def test_same_note_only_adds_actual_base_variants(tmp_path: Path) -> None:
         ("Elf.stl", "Elf_no_base.stl"),
         ("Elf_no_base.stl", "Elf_supported.stl"),
     }
+
+
+def test_explicit_based_variants_are_models_even_across_titles(tmp_path: Path) -> None:
+    names = [
+        "Elf_with_base.stl",
+        "Elf based.stl",
+        "Elf_no_base.stl",
+        "ElfBase.stl",
+        "ElfWithoutBase.stl",
+    ]
+    for name in names:
+        (tmp_path / name).write_bytes(b"invalid")
+    rows = support_reviews(tmp_path, {n: {"title": Path(n).stem, "files": [n]} for n in names})
+    assert {frozenset(r["paths"]) for r in rows} == {
+        frozenset([a, b]) for a in names[:2] for b in (names[2], names[4])
+    }

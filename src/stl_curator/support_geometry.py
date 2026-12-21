@@ -101,13 +101,27 @@ def _read(path: Path) -> np.ndarray:
         return np.memmap(stream, mode="r", offset=84, dtype=_STL, shape=(count,))["xyz"]
 
 
+_WITHOUT_BASE = re.compile(r" (?:no ?base|without base|baseless)$")
+_WITH_BASE = re.compile(r" (?:with base|plus base|and base|based|simple base)$")
+
+
+def _variant_key(label: str) -> str:
+    name = _key(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", label))
+    return re.sub(
+        r"^(?:stl |lys )?(?:sup |supported |unsupported )?| (?:sup|unsupported|beefed)$", "", name
+    ).strip()
+
+
+def _model_name(label: str) -> str:
+    return _WITH_BASE.sub("", _WITHOUT_BASE.sub("", label))
+
+
 def support_reviews(root: Path, notes: dict[str, dict]) -> list[dict]:
     """Compare corresponding loose STL parts in matching notes and same-folder baseless variants."""
     paths = {k: p for k, p in _walk(root) if p.suffix.lower() == ".stl"}
     groups = defaultdict(set)
     variants = defaultdict(set)
     without_base = set()
-    baseless = re.compile(r" (?:no ?base|without base|baseless)$")
     for key, note in notes.items():
         title = _key(note.get("title") or "")
         if not title or note.get("kind") in {"release", "set", "bundle", "index"}:
@@ -123,11 +137,14 @@ def support_reviews(root: Path, notes: dict[str, dict]) -> list[dict]:
             ).strip()
             # Variant suffixes can change both title and filename. Constrain these
             # additional comparisons to one folder and matching model stems.
-            stem_key = baseless.sub("", part)
-            if stem_key != part:
+            variant_part = _variant_key(paths[p].stem)
+            stem_key = _model_name(variant_part)
+            if _WITHOUT_BASE.search(variant_part):
                 without_base.add(p)
             if stem_key and not re.search(r"\bbases?\b", stem_key):
-                variants[paths[p].parent, baseless.sub("", title), stem_key].add((key, p))
+                variants[paths[p].parent, _model_name(_variant_key(note["title"])), stem_key].add(
+                    (key, p)
+                )
             if part and not re.search(r"\bbases?\b", part):
                 groups[title, part].add((key, p))
     rows = []
