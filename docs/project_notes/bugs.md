@@ -50,3 +50,7 @@ Example:
 ### 2026-12-20 — Duplicate library notes for individual poses
 
 - The importer missed IDs in `mmf_pose_ids`. Index those alongside primary IDs and keep shared bundle URLs separate. Regression tests cover both cases.
+
+### 2026-12-20 — Misleading review message after a release match
+
+- [#16](https://github.com/jaydee829/stl-curator/issues/16) — Enrichment repeated a successful match when ownership or a target page blocked the link. Report each guard separately and test the model-specific reason.
