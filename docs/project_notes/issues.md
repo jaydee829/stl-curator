@@ -12,6 +12,10 @@ This file tracks work history and ticket references.
 
 ## Log
 
+### 2026-12-21 — Incremental monitoring
+
+- [#36](https://github.com/jaydee829/stl-curator/pull/36) — Review full-store changes, exact duplicates and MMF captures without rewriting notes. See [monitoring](../monitor.md).
+
 ### 2026-12-20 — Private library snapshots
 
 - [#4](https://github.com/jaydee829/stl-curator/issues/4) — Compare signed-in All Objects captures and preserve unseen records across partial snapshots. See [library snapshots](../mmf-snapshot.md).
