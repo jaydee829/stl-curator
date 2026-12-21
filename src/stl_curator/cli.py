@@ -113,5 +113,24 @@ def catalog(
         typer.echo(f"{key:20} {value}")
 
 
+@app.command()
+def source_recovery(local: Path, references: Path) -> None:
+    """Print review leads from local and reference metadata JSON files."""
+    import json
+
+    from stl_curator.source_recovery import recover
+
+    try:
+        files = json.loads(local.read_text(encoding="utf-8-sig"))
+        sources = json.loads(references.read_text(encoding="utf-8-sig"))
+        if not isinstance(files, dict) or not all(isinstance(row, dict) for row in files.values()):
+            raise ValueError("Expected a mapping of notes to file sizes")
+        if not isinstance(sources, list) or not all(isinstance(row, dict) for row in sources):
+            raise ValueError("Expected a list of reference records")
+        typer.echo(json.dumps(recover(files, sources), indent=2))
+    except (ValueError, OSError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+
+
 if __name__ == "__main__":
     app()

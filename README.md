@@ -21,3 +21,18 @@ Add `--context` to rank suggestions by shared release folder, named range or cha
 
 A folder needs supporting evidence such as a release marker, matching range, modular guide or another model with matching equipment. Detached packs can still be found by name. The report gives one row per candidate pair. The two example paths locate the notes. They do not describe a verified pairing. The parts field retains the exact normalized name matches. Inspect the references before approving links. Keep a set-only association if the evidence supports membership but leaves compatibility uncertain.
 - [Review follow-up](docs/review-followup.md) replays repeated-title rulings and checks creator evidence from verified set memberships.
+
+### Recovering missing creator credits
+
+Run `uv run stl-curator source-recovery local.json references.json` on private exports.
+The local object maps note names to relative file paths and byte counts, for example
+`{"Archer":{"Elves/Elven Archer.stl":12345}}`. Supply a list such as
+`[{"name":"Elven Archer.stl","bytes":12345,"creator":"Publisher","guest":"Sculptor"}]`.
+Omit guest unless the delivery explicitly credits a guest maker.
+
+The command prints leads and never contacts providers or writes notes. It requires
+the same case-insensitive basename and positive byte count, filters common parts,
+and retains conflicting credits. Paired Adventuring and Storytelling files within
+one model can point to different releases. Compare each pose to the release artwork
+and roster before linking. File size, dates and subscriptions alone cannot establish
+authorship. Record confirmed evidence privately and replay it with the vault.
