@@ -117,6 +117,12 @@ def _rank(path: PurePosixPath, size: int, title: str) -> tuple | None:
         support = _parse(_tokens(path.parent.name)).support
     return (
         not accessory,
+        # A project can show just the rider. Keep qualified variants below the named assembly.
+        bool(
+            named
+            and tokens[:-1] == _words(title)
+            and tokens[-1] in {"whole", "assembled", "complete"}
+        ),
         ext in {".lys", ".chitubox"},
         bool(words & {"whole", "assembled", "complete"}),
         support == "unsupported",

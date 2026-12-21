@@ -142,3 +142,22 @@ def test_chitubox_projects_require_a_relevant_name(tmp_path: Path) -> None:
     assert report["suggestions"][0]["kind"] == "chitubox"
     assert report["suggestions"][0]["source"] == "Captain.CHITUBOX"
     assert report["unresolved"] == ["Fox"]
+
+
+@pytest.mark.parametrize("project", ["Knight_Rider.lys", "Knight_Rider.chitubox"])
+def test_named_assembly_beats_rider_and_riderless_variants(tmp_path: Path, project: str) -> None:
+    (tmp_path / "Knight.md").write_text("# Knight")
+    report = plan(
+        tmp_path,
+        {
+            p: ("Knight", size)
+            for p, size in {
+                project: 8000,
+                "Knight_Complete_Armor.stl": 5000,
+                "Knight_Complete_Mount.stl": 6000,
+                "Knight_Full.stl": 7000,
+                "Knight_Complete.stl": 3000,
+            }.items()
+        },
+    )
+    assert report["suggestions"][0]["source"] == "Knight_Complete.stl"
