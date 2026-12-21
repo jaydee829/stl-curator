@@ -5,6 +5,8 @@ from collections import defaultdict
 from itertools import combinations
 from pathlib import PurePosixPath
 
+from stl_curator.creators import canonical_creator
+
 from .mmf_triage import _key
 
 _BASE = re.compile(r"\b(?:coin)?bases?\d*\b")
@@ -119,8 +121,12 @@ def catalog_groups(
                 continue
             if left["mmf_ids"] and right["mmf_ids"]:
                 continue
-            creator = _key(left["creator"] or "")
-            if creator and creator != "unknown" and creator == _key(right["creator"] or ""):
+            creator = _key(canonical_creator(left["creator"] or ""))
+            if (
+                creator
+                and creator != "unknown"
+                and creator == _key(canonical_creator(right["creator"] or ""))
+            ):
                 emit([a, b], "title_creator", "Matching normalized title and creator.")
 
     for signature, keys in geometry_sets.items():
@@ -131,7 +137,7 @@ def catalog_groups(
             if a in content and content[a] == content.get(b):
                 continue
             left, right = sources[a], sources[b]
-            creators = [_key(n["creator"] or "") for n in (left, right)]
+            creators = [_key(canonical_creator(n["creator"] or "")) for n in (left, right)]
             if all(creators) and creators[0] != creators[1]:
                 continue
             names = [_key(n["title"] or "") for n in (left, right)]

@@ -190,3 +190,9 @@ from the same module. This checks nearest binary units with half values rounded
 up and returns `None` for unsupported formats. Compare an archive size only
 with the published size for that archive. Rounded labels cannot prove an exact
 size or rule out a different export of the same model.
+
+## Creator aliases
+
+Whole creator fields compare AG with Artisan Guild, AvG with Archvillain Games, and LotP or Lord of the Print with Rescale Miniatures. This comparison leaves original credits and ownership records intact. Gallery, release and duplicate matching still require their usual evidence.
+
+For private review scripts, pass store-relative paths to the Python function stl_curator.creators.creator_signals. It groups matching paths by creator. Review any conflicting signals and collaboration labels before adding a credit. A shared title, a familiar export program or a publicly available model cannot establish which file you have.

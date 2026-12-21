@@ -10,6 +10,7 @@ import typer
 from yaml import YAMLError
 
 from stl_curator.catalog_command import _ordinary_chain
+from stl_curator.creators import canonical_creator
 from stl_curator.mmf import ListingIndex, _object_id, listing_index
 
 
@@ -27,7 +28,7 @@ def _folders(note: dict) -> list[str]:
 
 def _creator(note: dict) -> tuple[str, ...]:
     value = note.get("creator")
-    return _tokens(value) if isinstance(value, str) else ()
+    return _tokens(canonical_creator(value)) if isinstance(value, str) else ()
 
 
 def _targets(vault: Path, index: ListingIndex) -> dict[Path, list[str]]:
@@ -118,7 +119,7 @@ def match_listings(vault: Path, rows: list[dict]) -> list[dict]:
         complete = []
         for path, signature in evidence.items():
             meta = index.notes[path]
-            if _creator(meta) != _tokens(creator):
+            if _creator(meta) != _creator(row):
                 continue
             if any(k[0] in numbers for k in signature) or (
                 isinstance(row.get("title"), str)

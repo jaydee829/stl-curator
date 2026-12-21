@@ -5,6 +5,8 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from pathlib import PurePosixPath
 
+from stl_curator.creators import canonical_creator
+
 _SUPPORT = re.compile(
     r"[\s|/(–—-]+(?:professionally\s+)?(?:pre[\s-]*)?supported[!.)\s]*$", re.IGNORECASE
 )
@@ -80,7 +82,7 @@ def triage_candidates(
         if not isinstance(title, str) or not isinstance(creator, str):
             raise TypeError("Expected a title and creator string.")
         titles[i] = _key(title)
-        creators[i] = creator.strip().casefold()
+        creators[i] = canonical_creator(creator).strip().casefold()
         if not titles[i] or not creators[i]:
             raise ValueError("Missing title or creator.")
         collision_keys[i] = _collision_key(title)

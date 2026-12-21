@@ -142,3 +142,15 @@ def test_nested_set_short_link_must_be_unique(tmp_path: Path) -> None:
     assert match(tmp_path, row)[0]["status"] == "review"
     note(tmp_path, "Guard", ["11 - Guard"], 'set: "[[Sets/Army/Patrol]]"\n')
     assert match(tmp_path, row)[0]["status"] == "matched"
+
+
+def test_historical_name_still_requires_gallery_evidence(tmp_path: Path) -> None:
+    p = note(
+        tmp_path, "Mystic", ["Sea/071 - Ocean Mage (Large)", "Sea/072 - Ocean Mage Running (Large)"]
+    )
+    p.write_text(p.read_text().replace("Test Studio", "Lord of the Print"))
+    row = listing("071-ocean-mage-large.jpg")
+    row["creator"] = "Rescale Miniatures"
+    assert match(tmp_path, row)[0]["status"] == "review"
+    row["gallery"] = [*row["gallery"], "072-ocean-mage-running-large.jpg"]
+    assert match(tmp_path, row)[0]["status"] == "matched"
