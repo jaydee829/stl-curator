@@ -212,6 +212,8 @@ def test_unsplit_files_and_unobstructed_assemblies(
         ("Ice Tyrant", "whole.stl", "Ice Tyrant Antlers.chitubox"),
         ("Lava Dragon", "body.stl", "wing-open-full.stl"),
         ("Blue Dragon", "Blue Dragon.stl", "Blue Dragon print plate.lys"),
+        ("Dragon", "Dragon whole with wings.stl", "Dragon torso.stl"),
+        ("Dragon", "Dragon complete without tail.stl", "Dragon head.stl"),
         ("Wing", "Wing.stl", "body.stl"),
     ],
 )
