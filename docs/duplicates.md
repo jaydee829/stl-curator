@@ -21,3 +21,9 @@ Open `Review.md` for a summary. `duplicates.json` includes all candidate groups,
 ## Coverage
 
 The scanner skips symlinks and reparse points. It streams binary STLs and handles text STL and OBJ up to 224 MiB through trimesh. Use one worker for large text meshes. Geometry errors preserve exact hashes when possible. The CLI hashes 3MF and slicer projects as files. It reads printable ZIP members directly without extracting files, with binary STL geometry and size limits of 4 GiB per member and 32 GiB total per ZIP. Nested archives, encrypted members and macOS metadata are excluded from member comparison. RAR and 7z containers get whole-file hashes and an explicit member coverage diagnostic. A separate trusted reader can supply equivalent member records to the Python reporting functions.
+
+## Compare repeated titles visually
+
+For a separate offline review, call `stl_curator.duplicate_art.title_artwork(notes, images)`. Pass a mapping of note IDs to title, kind and an images list. Supply the corresponding open Pillow images keyed by image ID. Omit unavailable previews. The helper never follows URLs or reads paths from notes.
+
+The helper compares all note pairs with matching normalized titles across creators, including metadata-only listings. It prefers identical decoded pixels, then the lowest mean absolute RGB difference on white 64 × 64 thumbnails. A lower distance helps choose pictures for side-by-side review. It is not a probability. Shared backgrounds, promotional sheets and camera changes can mislead. Inspect distinctive sculpt features and verify model hashes, geometry or listing IDs before linking records. Missing artwork stays unresolved.
