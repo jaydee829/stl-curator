@@ -222,7 +222,7 @@ def _release(
     words = set(_words(parent.name).split())
     if not words or words <= {"bits", "hands", "weapons", "models", "figures"}:
         return False
-    if family & words or words & {"release", "ag", "set"}:
+    if (family and family <= words) or words & {"release", "ag", "set"}:
         return True
     if any(
         "modular" in _words(PurePosixPath(r).stem).split()

@@ -188,3 +188,13 @@ def test_side_is_preserved_before_export_suffixes() -> None:
     files["Blue Release/Ally/Iron_Fist_Left.stl"] = "Ally"
     assert list(find_bits(files)["Pack"]) == ["Ally"]
     assert [row["model"] for row in review_bits(files, [])] == ["Ally"]
+
+
+def test_partial_category_overlap_cannot_promote_a_named_pack() -> None:
+    files = {
+        "Humanoids/Orcs/Standalone Orcs Ironclad Weapons/Ironclad_Axe_L.stl": "Kit",
+        "Humanoids/Orcs/Other Tribe/Hand_L.stl": "Other",
+        "Humanoids/Orcs/Ironclad/Hand_L.stl": "Guard",
+    }
+    rows = review_bits(files, [])
+    assert [(r["model"], r["basis"]) for r in rows] == [("Guard", "named range")]
