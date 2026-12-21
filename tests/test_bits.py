@@ -178,3 +178,13 @@ def test_context_cli_reads_inventory_without_changing_map(tmp_path: Path) -> Non
     assert result.exit_code == 0, result.output
     assert json.loads(result.output)[0]["references"] == ["Sun Release/cover.png"]
     assert mapping.read_text() == raw
+
+
+def test_side_is_preserved_before_export_suffixes() -> None:
+    pack = "Blue Release/Weapons/Iron_Fist_L_Standalone_Supported.stl"
+    files = {pack: "Pack", "Blue Release/Hero/Iron_Fist_R.stl": "Hero"}
+    assert not find_bits(files)
+    assert not review_bits(files, [])
+    files["Blue Release/Ally/Iron_Fist_Left.stl"] = "Ally"
+    assert list(find_bits(files)["Pack"]) == ["Ally"]
+    assert [row["model"] for row in review_bits(files, [])] == ["Ally"]

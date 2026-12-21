@@ -47,13 +47,17 @@ def _words(name: str) -> str:
     return " ".join(re.findall(r"[^\W_]+", re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name).casefold()))
 
 
-def _part(stem: str) -> str | None:
-    words = [
+def _part_words(stem: str) -> list[str]:
+    return [
         w
         for w in _words(stem).split()
         if w
         not in {"lys", "stl", "supported", "presupported", "unsupported", "standalone", "repaired"}
     ]
+
+
+def _part(stem: str) -> str | None:
+    words = _part_words(stem)
     if "base" in words or len(words) < 2:
         return None
     side = _SIDE.get(words[-1], "")
@@ -146,14 +150,10 @@ def _accessory(name: str) -> bool:
 
 
 def _side(p: PurePosixPath) -> str | None:
-    words = _words(p.stem).split()
+    words = _part_words(p.stem)
     sides = {_SIDE[d.casefold()] for d in p.parts[:-1] if d.casefold() in _SIDE}
-    for word in reversed(words):
-        if word in {"supported", "unsupported", "repaired", "presupported"}:
-            continue
-        if word in _SIDE:
-            sides.add(_SIDE[word])
-        break
+    if words and words[-1] in _SIDE:
+        sides.add(_SIDE[words[-1]])
     return next(iter(sides), "") if len(sides) <= 1 else None
 
 
