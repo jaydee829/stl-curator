@@ -21,6 +21,27 @@ _ALIASES = {
 }
 
 
+def non_miniature(path: str) -> bool:
+    """Recognize the top-level non-miniatures category in a store-relative path."""
+    parts = PurePosixPath(path.replace("\\", "/")).parts
+    return bool(parts and re.sub(r"[-_\s]+", "", parts[0].casefold()) == "nonminiatures")
+
+
+def research_exempt(note: dict) -> bool:
+    """Check explicit exemptions or exclusively non-miniature source metadata."""
+    if note.get("identification_status") == "exempt" or note.get("credit_priority") == "low":
+        return True
+    category = note.get("category")
+    if isinstance(category, str) and non_miniature(category):
+        return True
+    paths = []
+    for field in ("files", "source_folders"):
+        values = note.get(field)
+        if isinstance(values, (list, dict)):
+            paths.extend(values)
+    return bool(paths) and all(isinstance(p, str) and non_miniature(p) for p in paths)
+
+
 def canonical_creator(value: str) -> str:
     """Resolve a complete credit while retaining unrecognized or composite names."""
     return _ALIASES.get(" ".join(value.split()).casefold(), value)
@@ -34,6 +55,8 @@ def creator_signals(paths: Iterable[str]) -> dict[str, list[str]]:
     """
     hits: dict[str, set[str]] = defaultdict(set)
     for path in paths:
+        if non_miniature(path):
+            continue
         normalized = re.sub(r"[\W_]+", " ", path)
         for canonical, aliases in _NAMES.items():
             for label in (canonical, *aliases):
@@ -55,6 +78,8 @@ def version_credits(owners: dict[str, str], confirmed: dict[str, str]) -> list[d
     families = defaultdict(set)
     membership = defaultdict(set)
     for path, note in owners.items():
+        if non_miniature(path):
+            continue
         p = PurePosixPath(path)
         if p.suffix.lower() not in {".stl", ".chitubox", ".lys"}:
             continue

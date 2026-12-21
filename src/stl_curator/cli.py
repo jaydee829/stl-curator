@@ -9,6 +9,7 @@ from stl_curator import curation, mmf, mmf_match, mmf_releases
 from stl_curator.bits import bits
 from stl_curator.config import load_config
 from stl_curator.duplicate_command import register as register_duplicates
+from stl_curator.family_review import family_review
 from stl_curator.mmf_enrich import register as register_mmf_enrich
 from stl_curator.mmf_snapshot import register as register_snapshot
 from stl_curator.pipeline import ingest as run_ingest
@@ -19,6 +20,7 @@ from stl_curator.review_followup import review_followup
 
 app = typer.Typer(help="STL library curator")
 app.command()(bits)
+app.command()(family_review)
 curation.register(app)
 mmf.register(app)
 register_mmf_enrich(app)

@@ -5,7 +5,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from pathlib import PurePosixPath
 
-from stl_curator.creators import canonical_creator
+from stl_curator.creators import canonical_creator, non_miniature
 
 _PARTS = {
     "base",
@@ -72,6 +72,8 @@ def recover(
         credits: dict[str, list[str]] = defaultdict(list)
         poses: dict[str, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
         for path, size in sorted(files.items()):
+            if non_miniature(path):
+                continue
             sig = _signature(path, size)
             if sig is None:
                 continue

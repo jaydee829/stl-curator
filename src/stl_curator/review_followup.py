@@ -6,7 +6,7 @@ from pathlib import Path, PurePosixPath
 
 import typer
 
-from .creators import canonical_creator
+from .creators import canonical_creator, research_exempt
 from .duplicate_catalog import _MESH, _base
 
 
@@ -160,7 +160,7 @@ def creator_proposals(
     """
     result = {}
     for key, note in sorted(notes.items()):
-        if note.get("creator"):
+        if note.get("creator") or research_exempt(note):
             continue
         evidence, candidates = _membership(key, note, sets, listings)
         sources = _related(key, note, notes) | set((subsets or {}).get(key, []))

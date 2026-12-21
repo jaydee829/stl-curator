@@ -12,6 +12,8 @@ This file tracks work history and ticket references.
 
 ## Log
 
+- 2026-12-21 · [#33](https://github.com/jaydee829/stl-curator/pull/33) · Review related model variants while keeping non-miniatures out of creator research.
+
 ### 2026-12-20 — Private library snapshots
 
 - [#4](https://github.com/jaydee829/stl-curator/issues/4) — Compare signed-in All Objects captures and preserve unseen records across partial snapshots. See [library snapshots](../mmf-snapshot.md).
