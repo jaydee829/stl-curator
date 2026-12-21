@@ -1,0 +1,106 @@
+"""Read-only model preview planning with synthetic paths."""
+
+import json
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from stl_curator.cli import app
+
+
+def plan(root: Path, files: dict[str, tuple[str, int]], *, invalid: bool = False) -> dict:
+    owners = root / "owners.json"
+    inventory = root / "inventory.jsonl"
+    owners.write_text(json.dumps({p: n for p, (n, _) in files.items()}))
+    inventory.write_text(
+        "\n".join(json.dumps({"path": p, "size": size}) for p, (_, size) in files.items())
+    )
+    result = CliRunner().invoke(
+        app,
+        [
+            "preview-plan",
+            "--vault",
+            str(root),
+            "--owners",
+            str(owners),
+            "--inventory",
+            str(inventory),
+        ],
+    )
+    if invalid:
+        assert result.exit_code != 0 and "Invalid" in result.output
+        return {}
+    assert result.exit_code == 0, (result.output, result.exception)
+    return json.loads(result.stdout)
+
+
+def test_only_mapped_models_without_embeds_get_fallback(tmp_path: Path) -> None:
+    (tmp_path / "Ignored.md").write_bytes(b"\xff")
+    (tmp_path / "Set.md").write_text("---\nkind: set\n---\n")
+    (tmp_path / "Drake.md").write_text(
+        "![[Drake.png|400]]\n## Poses\n### Flying\n![x](fly.jpg)\n### Walking\n### Resting\n![[rest.jpg]]"
+    )
+    body = "# Knight\n## Pose 1\n[[reference]]"
+    (tmp_path / "Knight.md").write_text(body)
+    before = (tmp_path / "Knight.md").read_bytes()
+    report = plan(
+        tmp_path,
+        {
+            "Drake.stl": ("Drake", 100),
+            "Set.stl": ("Set", 100),
+            "Knight.stl": ("Knight.md", 1100),
+            r"Projects\Knight.lys": ("Knight", 50),
+            "Knight Base.lys": ("Knight", 1200),
+        },
+    )
+    assert report["suggestions"] == [
+        {
+            "note": "Knight",
+            "source": "Projects/Knight.lys",
+            "filename": "Knight.lys",
+            "kind": "lychee",
+        }
+    ]
+    assert report["missing_pose_previews"] == [
+        {"note": "Drake", "heading": "Walking"},
+        {"note": "Knight", "heading": "Pose 1"},
+    ]
+    assert (tmp_path / "Knight.md").read_bytes() == before
+
+
+def test_full_mesh_beats_unrelated_project_and_parts(tmp_path: Path) -> None:
+    (tmp_path / "Ogre.md").write_text("# Ogre")
+    (tmp_path / "Ghost.md").write_text("![cover](seen.png)")
+    (tmp_path / "Empty.md").write_text("# Empty")
+    files = {
+        p: ("Ogre", n)
+        for p, n in {
+            "Ogre Base.stl": 700,
+            "Ogre_Connector.stl": 800,
+            "Other.lys": 800,
+            "Ogre.lys": 0,
+            "__MACOSX/Ogre.lys": 300,
+            "._Ogre.lys": 500,
+            "Ogre complete supported.stl": 800,
+            "Ogre assembled unsupported.stl": 100,
+            "Ogre whole unsupported.stl": 200,
+            "Ogre torso.stl": 900,
+        }.items()
+    }
+    files.update({"Empty.stl": ("Empty", 0), "Ghost.stl": ("Ghost", 20)})
+    report = plan(tmp_path, files)
+    assert report["suggestions"] == [
+        {
+            "note": "Ogre",
+            "source": "Ogre whole unsupported.stl",
+            "filename": "Ogre whole unsupported.stl",
+            "kind": "stl",
+        }
+    ]
+    assert report["unresolved"] == ["Empty"]
+
+
+@pytest.mark.parametrize("owner", ["../outside", r"C:\models\Other", r"..\other", "note:stream"])
+def test_reject_unsafe_owner(tmp_path: Path, owner: str) -> None:
+    plan(tmp_path, {"Knight.stl": (owner, 10)}, invalid=True)
