@@ -154,6 +154,18 @@ def write_report(output: Path, report: dict) -> None:
         for group in report["catalog"]:
             if group["type"] == kind:
                 lines.append(" · ".join(group["notes"]) + " — " + " ".join(group["evidence"]))
+    if "support_geometry" in report:
+        lines.extend(
+            [
+                "## Supported variants",
+                "Compare each file pair separately. Extra surfaces can be supports or different parts. Keep both files.",
+            ]
+        )
+        for row in report["support_geometry"]:
+            label = row["status"].title()
+            if "matched" in row:
+                label += f" ({row['matched']:,} of {row['tested']:,} tested triangles)"
+            lines.append(label + " — " + " · ".join(row["paths"]))
     (output / "Review.md").write_text("\n\n".join(lines) + "\n", encoding="utf8")
 
 
@@ -169,6 +181,7 @@ def register(app: typer.Typer) -> None:
         owners: Annotated[Path | None, typer.Option("--owners")] = None,
         workers: int = 1,
         refresh: bool = False,
+        support_aware: bool = False,
     ) -> None:
         """Review duplicate files, geometric similarity and catalog overlap."""
         try:
@@ -179,7 +192,12 @@ def register(app: typer.Typer) -> None:
                 raise ValueError("Select a fresh output directory separate from the cache")
             mapping = json.loads(owners.read_text(encoding="utf-8-sig")) if owners else {}
             records = scan(store_root, cache, workers, refresh=refresh)
-            report = build_report(records, read_notes(vault, mapping, records))
+            notes = read_notes(vault, mapping, records)
+            report = build_report(records, notes)
+            if support_aware:
+                from .support_geometry import support_reviews
+
+                report["support_geometry"] = support_reviews(store_root, notes)
             write_report(output, report)
             typer.echo(f"Review {output / 'Review.md'}")
         except (OSError, ValueError, TypeError) as exc:

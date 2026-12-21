@@ -22,6 +22,18 @@ Open `Review.md` for a summary. `duplicates.json` includes all candidate groups,
 
 The scanner skips symlinks and reparse points. It streams binary STLs and handles text STL and OBJ up to 224 MiB through trimesh. Use one worker for large text meshes. Geometry errors preserve exact hashes when possible. The CLI hashes 3MF and slicer projects as files. It reads printable ZIP members directly without extracting files, with binary STL geometry and size limits of 4 GiB per member and 32 GiB total per ZIP. Nested archives, encrypted members and macOS metadata are excluded from member comparison. RAR and 7z containers get whole-file hashes and an explicit member coverage diagnostic. A separate trusted reader can supply equivalent member records to the Python reporting functions.
 
+## Compare supported and unsupported STLs
+
+Add `--support-aware` to the duplicates command to compare loose binary STL files across repeated model titles. The extra pass pairs matching part names after common support markers are removed. It skips bases, archives and links. Each pair is aligned without scaling or reflection. A shared part or a matching surface is a lead for review. Examine the extra geometry before deciding whether it represents supports, a base or an alternate sculpt.
+
+- **Contained** means every triangle of the smaller mesh has a distinct corresponding triangle in the larger one within 0.0001 mm per coordinate. The files may have equal face counts.
+- **Partial** means at least 80% of the smaller mesh matched in a full check.
+- **Sampled** means at least 80% of a deterministic 10,000-triangle sample matched. This applies above 500,000 faces in the smaller mesh and cannot establish full containment.
+- **Inconclusive** includes fewer than 100 faces, insufficient alignment evidence and lower overlap. Remeshing or repetitive features can defeat alignment.
+- **Unavailable** includes unreadable files, nonbinary STLs and files over 3.2 million faces.
+
+The pass reopens eligible files on each run, one pair at a time. See `support_geometry` in `duplicates.json` for the note and file pairs. The zero-based reference index selects the file checked against the other one. Preserve both variants and record confirmed identities separately.
+
 ## Compare repeated titles visually
 
 For a separate offline review, call `stl_curator.duplicate_art.title_artwork(notes, images)`. Pass a mapping of note IDs to title, kind and an images list. Supply the corresponding open Pillow images keyed by image ID. Omit unavailable previews. The helper never follows URLs or reads paths from notes.
