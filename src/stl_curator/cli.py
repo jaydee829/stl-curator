@@ -19,7 +19,6 @@ from stl_curator.project_review import project_review
 from stl_curator.review_followup import review_followup
 
 app = typer.Typer(help="STL library curator")
-app.command()(monitor)
 app.command()(bits)
 curation.register(app)
 mmf.register(app)
@@ -27,6 +26,7 @@ register_mmf_enrich(app)
 mmf_match.register(app)
 mmf_releases.register(app)
 register_snapshot(app)
+app.command()(monitor)
 register_duplicates(app)
 register_preview_plan(app)
 app.command()(project_review)
