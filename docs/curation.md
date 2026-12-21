@@ -42,3 +42,21 @@ uv run stl-curator curation reconcile --inventory NEXT/catalog/inventory.json --
 Check reads the recorded folders and reports added, missing and changed paths. It does not crawl sibling folders. Run it on demand. No scheduled job is installed. Missing or changed recorded evidence pauses publication. Matching file length and modification time are a lightweight check, not a content hash of model files.
 
 For new folders run a bounded catalog scan into NEXT with the same store ID. Reconcile the resulting inventory to return JSON with reviewed owners, sets, sections, exceptions and new evidence. A changed or missing in-scope claim needs review. Omitted members are marked out of scope. Existing claims survive scanner regrouping. Review new evidence, adjust the private membership and notes, then capture a new revision. Reconciliation never writes to the edited vault.
+
+## Whole-store editions
+
+For an expanded edition keep the original pilot inventory and membership for the logical store ID and historical decisions. Put these three private files under `Records/Full store/` in the reviewed vault.
+
+- **inventory.jsonl** contains one JSON object per regular file, including archives and non-model files. Use the same path, size and mtime_ns evidence as the scanner.
+- **file-notes.json** maps each assigned relative path to its vault path without the Markdown extension. The named note must include a matching store file link.
+- **exceptions.json** lists explicitly unassigned relative paths, including metadata sidecars. Review this list before capture.
+
+Use forward slashes relative to the store root. Keep assignments separate from alternative browse views. Archive members stay associated with their container through the private audit records. Review includes the entire store, even files at its root and newly added directories. Symbolic links and reparse points are skipped. The whole-store format includes Browse, Review and Workshop alongside the original folders and accepts JSON Lines records. Its assignments supersede pilot membership during reconciliation. Keep set references in note frontmatter. Reconciliation reports local set IDs for direct set references. Other associations, including release links, remain in the original note.
+
+~~~sh
+uv run stl-curator curation record-full --store-root STORE --vault REVIEWED --bundle FULL
+uv run stl-curator curation replay --store-root STORE --bundle FULL --vault FRESH
+uv run stl-curator curation check --store-root STORE --bundle FULL
+~~~
+
+Run check after adding files. It compares metadata, leaving the reviewed edition intact. Run the cached duplicate audit for new content. Use mmf-snapshot with a fresh private library export and the previous snapshot to flag new listings, metadata changes and unseen IDs. Review both reports before capturing a new edition. A partial export cannot demonstrate loss of ownership. No account credentials, scheduled jobs or downloads are required for local checks.

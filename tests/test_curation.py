@@ -264,3 +264,73 @@ def test_nested_sets_with_shared_basename_keep_distinct_members(tmp_path: Path) 
     assert sets["Sets/Forest.md"]["members"] == []
     assert sets["Sets/Parent/Forest.md"]["members"] == [result["items"][0]["id"]]
     assert result["items"][0]["set_id"] == sets["Sets/Parent/Forest.md"]["id"]
+
+
+def full_fixture(tmp_path: Path) -> tuple[Path, Path, Path]:
+    root, vault, bundle = fixture(tmp_path)
+    folder = vault / "Records/Full store"
+    folder.mkdir()
+    model = root / "Kits/A & B.stl"
+    (folder / "inventory.jsonl").write_text(
+        json.dumps({"path": "Kits/A & B.stl", "size": 4, "mtime_ns": model.stat().st_mtime_ns})
+        + "\n"
+    )
+    (folder / "file-notes.json").write_text(json.dumps({"Kits/A & B.stl": "Models/Scout"}))
+    (folder / "exceptions.json").write_text("[]")
+    for name in ("Review", "Browse"):
+        (vault / name).mkdir()
+        (vault / name / "Index.md").write_text("[[Models/Scout]]")
+    return root, vault, bundle
+
+
+def test_full_replay_and_monitor(tmp_path: Path) -> None:
+    root, vault, bundle = full_fixture(tmp_path)
+    record(root, vault, bundle, full=True)
+    new = tmp_path / "fresh"
+    replay(root, bundle, new)
+    assert (new / "Browse/Index.md").read_bytes() == (vault / "Browse/Index.md").read_bytes()
+    (new / "Review/Index.md").write_text("Keep me")
+    (root / "New").mkdir()
+    (root / "New/export.stl").write_bytes(b"other")
+    (root / "root.zip").write_bytes(b"archive")
+    assert changes(root, bundle)["added"] == ["New/export.stl", "root.zip"]
+    assert replay(root, bundle, new)["preserved"] == 1
+    assert (new / "Review/Index.md").read_text() == "Keep me"
+    (root / "Kits/A & B.stl").unlink()
+    assert changes(root, bundle)["missing"] == ["Kits/A & B.stl"]
+    with pytest.raises(ValueError, match="missing"):
+        replay(root, bundle, tmp_path / "bad")
+
+
+@pytest.mark.parametrize(
+    "owner", [{}, {"Kits/A & B.stl": "Review/Index"}, {"Kits/A & B.stl": "Models/Gone"}]
+)
+def test_full_coverage(tmp_path: Path, owner: dict) -> None:
+    root, vault, bundle = full_fixture(tmp_path)
+    (vault / "Records/Full store/file-notes.json").write_text(json.dumps(owner))
+    with pytest.raises(ValueError, match="assignment"):
+        record(root, vault, bundle, full=True)
+    assert not bundle.exists()
+
+
+def test_full_workshop_and_sets(tmp_path: Path) -> None:
+    from stl_curator.curation import reconcile
+
+    root, vault, bundle = full_fixture(tmp_path)
+    (vault / "Workshop").mkdir()
+    (vault / "Workshop/Plate.md").write_text("Plate")
+    result = record(root, vault, bundle, full=True)
+    assert result["folders"] == 1
+    assert "Workshop/Plate.md" in json.loads((bundle / "decisions.json").read_text())["notes"]
+    scan = json.loads((vault / "Records/Machine inventory.json").read_bytes())
+    data = reconcile(bundle, scan)
+    assert data["items"][0]["set_id"] == data["sets"][0]["id"]
+
+
+def test_full_duplicate_assignments(tmp_path: Path) -> None:
+    root, vault, bundle = full_fixture(tmp_path)
+    (vault / "Records/Full store/file-notes.json").write_text(
+        '{"Kits/A & B.stl":"Models/Lost","Kits/A & B.stl":"Models/Scout"}'
+    )
+    with pytest.raises(ValueError, match="Duplicate"):
+        record(root, vault, bundle, full=True)
