@@ -55,3 +55,13 @@ def test_embedded_hands_are_not_an_external_pack() -> None:
 
 def test_hand_side_can_be_a_folder() -> None:
     assert not find_bits({"Bits/L/Iron_Fist.stl": "Hands", "Model/Iron_Fist_R.stl": "Figure"})
+
+
+def test_ancillary_evidence_does_not_hide_a_pack() -> None:
+    files = {"Release/Weapons/Iron_Fist_L.stl": "Pack", "Hero/Iron_Fist_L.stl": "Hero"}
+    expected = find_bits(files)
+    assert expected
+    assert (
+        find_bits({**files, "Release/Assembly.pdf": "Pack", "Release/cover.jpg": "Pack"})
+        == expected
+    )

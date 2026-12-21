@@ -25,7 +25,7 @@ _MACHINE = "Records/Machine inventory.json"
 _RECEIPT = "Records/Replay receipt.json"
 _MEDIA = {".jpeg", ".jpg", ".png", ".webp"}
 _MARKER = "{{store_uri}}/"
-_MODEL = {".stl", ".lys", ".obj", ".chitubox", ".ctb", ".3mf"}
+MODEL_SUFFIXES = {".stl", ".lys", ".obj", ".chitubox", ".ctb", ".3mf"}
 
 
 def _digest(data: bytes) -> str:
@@ -241,7 +241,7 @@ def _validate(data: dict) -> None:
         claimed.add(file.casefold())
     for file in data["evidence"]:
         if (
-            full or PurePosixPath(file).suffix.lower() in _MODEL
+            full or PurePosixPath(file).suffix.lower() in MODEL_SUFFIXES
         ) and file.casefold() not in claimed:
             raise ValueError(f"Review unclaimed file {file} for assignment")
 

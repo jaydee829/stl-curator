@@ -7,6 +7,8 @@ from pathlib import Path, PurePosixPath
 
 import typer
 
+from stl_curator.curation import MODEL_SUFFIXES
+
 _PACK = re.compile(
     r"\b(?:bits?|standalone|interchangeable (?:hands?|weapons?)|hands? and weapons?|weapons? (?:and )?hands?)\b"
 )
@@ -69,18 +71,14 @@ def find_bits(files: dict[str, str]) -> dict[str, dict[str, dict[str, list[str]]
     as evidence, including variants, without implying mechanical compatibility.
     """
     packs = set(files.values())
-    for path, note in files.items():
-        if not any(
-            _PACK.search(_words(d)) or _words(d) in {"hands", "weapons"}
-            for d in PurePosixPath(path).parts[:-1]
-        ):
-            packs.discard(note)
-
     index: dict[str, dict[str, list[tuple[str, str]]]] = defaultdict(lambda: defaultdict(list))
     for path, note in files.items():
         p = PurePosixPath(path)
-        if p.suffix.lower() not in {".stl", ".lys", ".chitubox", ".obj", ".3mf"}:
+        if p.suffix.lower() not in MODEL_SUFFIXES:
             continue
+        directories = [_words(d) for d in p.parts[:-1]]
+        if not any(_PACK.search(d) or d in {"hands", "weapons"} for d in directories):
+            packs.discard(note)
         part = _part(p.stem)
         if part:
             name, side = part
