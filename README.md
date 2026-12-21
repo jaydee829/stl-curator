@@ -22,6 +22,28 @@ Add `--context` to rank suggestions by shared release folder, named range or cha
 A folder needs supporting evidence such as a release marker, matching range, modular guide or another model with matching equipment. Detached packs can still be found by name. The report gives one row per candidate pair. The two example paths locate the notes. They do not describe a verified pairing. The parts field retains the exact normalized name matches. Inspect the references before approving links. Keep a set-only association if the evidence supports membership but leaves compatibility uncertain.
 - [Review follow-up](docs/review-followup.md) replays repeated-title rulings and checks creator evidence from verified set memberships.
 
+
+### Assembly previews
+
+Use `uv run stl-curator assembly-preview "path/to/one/Unsupported"` on a **single
+model's flat parts folder**. This prints a review proposal using relative STL
+names. Pass `--output fresh-directory` outside the source folder to render front
+and rear WebPs per candidate with pyrender. Use `--up y` for Y-up exports
+(default Z). Rendering needs a working OpenGL context. Choose a new destination
+if an interrupted render leaves partial output.
+
+The planner requires one body or torso and a connected graph of bounding boxes
+(with a 1% tolerance relative to the smaller part). It skips labeled supports,
+plates and duplicate no-base exports, rejects nearly coincident part centers
+and keeps open and closed wings separate. A full left/right wing pair takes
+precedence over split exports. Unrecognized STLs or a whole export block the
+suggestion. An empty object means there was no suggestion.
+
+Only use a folder of matching parts in a common coordinate frame. Bounding
+boxes cannot prove that joints fit or distinguish every unrelated piece,
+unlabeled layout or pose variant. Review the file list and views together.
+The renderer keeps original relative positions. It never writes to the vault.
+
 ### Recovering missing creator credits
 
 Run `uv run stl-curator source-recovery local.json references.json` on private exports.
