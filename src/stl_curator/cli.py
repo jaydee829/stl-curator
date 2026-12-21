@@ -5,8 +5,7 @@ from typing import Annotated
 
 import typer
 
-from stl_curator import curation, mmf, mmf_match, mmf_releases
-from stl_curator.attribution import attribution_review
+from stl_curator import attribution, curation, mmf, mmf_match, mmf_releases
 from stl_curator.bits import bits
 from stl_curator.config import load_config
 from stl_curator.duplicate_command import register as register_duplicates
@@ -20,7 +19,6 @@ from stl_curator.project_review import project_review
 from stl_curator.review_followup import review_followup
 
 app = typer.Typer(help="STL library curator")
-app.command()(attribution_review)
 app.command()(bits)
 app.command()(family_review)
 curation.register(app)
@@ -33,6 +31,7 @@ register_duplicates(app)
 register_preview_plan(app)
 app.command()(project_review)
 app.command()(review_followup)
+app.command()(attribution.attribution_review)
 
 
 @app.callback()
