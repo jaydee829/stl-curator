@@ -74,10 +74,15 @@ def test_unverified_or_competing_membership_never_assigns(tmp_path: Path) -> Non
     p = prepare(tmp_path)
     rows = tmp_path / "rows.json"
     rows.write_text(json.dumps([dict(ROW, owned=False)]))
-    run(tmp_path, "--apply")
+    preview = run(tmp_path)
+    assert (
+        "Review Models/Pilot.md · release membership matched but ownership is unverified" in preview
+    )
+    assert "0 releases · 0 updates" in preview and "Link " not in preview
+    assert "ownership is unverified" in run(tmp_path, "--apply")
     assert not (tmp_path / "MMF").exists() and p.read_bytes() == BODY
     rows.write_text(json.dumps([ROW, dict(ROW, url=URL + "1")]))
-    run(tmp_path, "--apply")
+    assert "Multiple possible entries" in run(tmp_path, "--apply")
     assert p.read_bytes() == BODY
 
 
@@ -92,7 +97,9 @@ def test_unsafe_art_aborts_before_write(tmp_path: Path) -> None:
 def test_existing_nonrelease_id_blocks_assignment(tmp_path: Path) -> None:
     p = prepare(tmp_path)
     (tmp_path / "Models/Scout.md").write_text("---\nmmf_id: 42\nkind: item\n---\n")
-    assert "Review" in run(tmp_path, "--apply")
+    assert "Review Models/Pilot.md · release 42 · existing identity conflict" in run(
+        tmp_path, "--apply"
+    )
     assert not (tmp_path / "MMF").exists() and p.read_bytes() == BODY
 
 

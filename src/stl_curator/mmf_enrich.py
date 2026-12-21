@@ -141,11 +141,13 @@ def enrich(vault: Path, releases: Path, artwork: Path | None, apply: bool) -> No
     occupied.update(p.name.casefold() for p in vault.glob("*.md"))
     pages: dict[int, Path] = {}
     links: dict[int, list[str]] = {}
+    blocked: dict[int, str] = {}
     for identity, row in owned.items():
         refs = index.references.get(identity, [])
         poses = row["profile"] == "poses"
         if poses and not refs:
-            typer.echo(f"Review {identity} · missing linked pose set")
+            blocked[identity] = "missing linked pose set"
+            typer.echo(f"Review {identity} · {blocked[identity]}")
             continue
         if refs:
             page = refs[0]
@@ -165,7 +167,8 @@ def enrich(vault: Path, releases: Path, artwork: Path | None, apply: bool) -> No
                 or str(primary) != str(identity)
                 or _creator(note) != _creator(row)
             ):
-                typer.echo(f"Review {identity} · existing identity conflict")
+                blocked[identity] = "existing identity conflict"
+                typer.echo(f"Review {identity} · {blocked[identity]}")
                 continue
         else:
             filename = _available_filename(
@@ -180,12 +183,15 @@ def enrich(vault: Path, releases: Path, artwork: Path | None, apply: bool) -> No
     for decision in report["decisions"]:
         name = decision["note"]
         identity = decision["mmf_release_id"]
-        if (
-            decision["status"] != "matched"
-            or decision["ownership"] != "owned"
-            or identity not in pages
-        ):
+        if decision["status"] != "matched":
             typer.echo(f"Review {name} · {decision['reason']}")
+            continue
+        if decision["ownership"] != "owned":
+            typer.echo(f"Review {name} · release membership matched but ownership is unverified")
+            continue
+        if identity not in pages:
+            reason = blocked.get(identity, "missing release page")
+            typer.echo(f"Review {name} · release {identity} · {reason}")
             continue
         if (
             owned[identity]["profile"] == "poses"
