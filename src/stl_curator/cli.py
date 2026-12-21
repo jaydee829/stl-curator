@@ -12,6 +12,7 @@ from stl_curator.mmf_enrich import register as register_mmf_enrich
 from stl_curator.mmf_snapshot import register as register_snapshot
 from stl_curator.pipeline import ingest as run_ingest
 from stl_curator.pipeline import rebuild_cache as rebuild_cache_fn
+from stl_curator.preview_plan import register as register_preview_plan
 
 app = typer.Typer(help="STL library curator")
 curation.register(app)
@@ -21,6 +22,7 @@ mmf_match.register(app)
 mmf_releases.register(app)
 register_snapshot(app)
 register_duplicates(app)
+register_preview_plan(app)
 
 
 @app.callback()
