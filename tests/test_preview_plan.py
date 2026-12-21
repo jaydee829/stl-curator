@@ -126,3 +126,19 @@ def test_included_or_excluded_base_is_a_model_variant(tmp_path: Path, name: str)
         },
     )
     assert report["suggestions"][0]["filename"] == name
+
+
+def test_chitubox_projects_require_a_relevant_name(tmp_path: Path) -> None:
+    (tmp_path / "Captain.md").write_text("# Captain")
+    (tmp_path / "Fox.md").write_text("# Fox")
+    report = plan(
+        tmp_path,
+        {
+            "Captain.CHITUBOX": ("Captain", 40000),
+            "Captain base.chitubox": ("Captain", 90000),
+            "other.chitubox": ("Fox", 90000),
+        },
+    )
+    assert report["suggestions"][0]["kind"] == "chitubox"
+    assert report["suggestions"][0]["source"] == "Captain.CHITUBOX"
+    assert report["unresolved"] == ["Fox"]

@@ -92,3 +92,4 @@ This file tracks work history and ticket references.
 - 2026-12-21 — [#6](https://github.com/jaydee829/stl-curator/issues/6) — Added optional support-aware duplicate review for loose STL variants with matching titles and part names.
 - 2026-12-21 — [#6](https://github.com/jaydee829/stl-curator/issues/6) — Compare repeated titles using available artwork and flag missing previews for review.
 - 2026-12-21 — [#6](https://github.com/jaydee829/stl-curator/issues/6) — Compare reviewed set artwork for smaller purchases and preserve duplicate listing conflicts.
+- 2026-12-21 — [#6](https://github.com/jaydee829/stl-curator/issues/6) — Recover Chitubox previews and check ordered project geometry against STL files.

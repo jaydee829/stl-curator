@@ -93,7 +93,7 @@ def _words(name: str) -> list[str]:
 def _rank(path: PurePosixPath, size: int, title: str) -> tuple | None:
     ext = path.suffix.casefold()
     if (
-        ext not in {".lys", ".stl"}
+        ext not in {".lys", ".stl", ".chitubox"}
         or not size
         or path.name.startswith("._")
         or "__MACOSX" in path.parts
@@ -110,14 +110,14 @@ def _rank(path: PurePosixPath, size: int, title: str) -> tuple | None:
         and (i == 0 or tokens[i - 1] not in {"with", "without", "no", "plus", "and"})
         for i, token in enumerate(tokens)
     )
-    if ext == ".lys" and (accessory or not named):
+    if ext in {".lys", ".chitubox"} and (accessory or not named):
         return None
     support = _parse(_tokens(path.stem)).support
     if support == "unknown":
         support = _parse(_tokens(path.parent.name)).support
     return (
         not accessory,
-        ext == ".lys",
+        ext in {".lys", ".chitubox"},
         bool(words & {"whole", "assembled", "complete"}),
         support == "unsupported",
         support != "supported",
@@ -176,7 +176,9 @@ def preview_plan(vault: Path, owners: Path, inventory: Path) -> dict:
                 "note": note,
                 "source": source,
                 "filename": path.name,
-                "kind": "lychee" if path.suffix.casefold() == ".lys" else "stl",
+                "kind": {".lys": "lychee", ".stl": "stl", ".chitubox": "chitubox"}[
+                    path.suffix.casefold()
+                ],
             }
         )
     return {"suggestions": suggestions, "missing_pose_previews": missing, "unresolved": unresolved}
