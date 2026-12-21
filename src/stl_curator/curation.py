@@ -240,7 +240,9 @@ def _validate(data: dict) -> None:
             raise ValueError(f"Invalid exception {file}")
         claimed.add(file.casefold())
     for file in data["evidence"]:
-        if PurePosixPath(file).suffix.lower() in _MODEL and file.casefold() not in claimed:
+        if (
+            full or PurePosixPath(file).suffix.lower() in _MODEL
+        ) and file.casefold() not in claimed:
             raise ValueError(f"Review unclaimed file {file} for assignment")
 
 

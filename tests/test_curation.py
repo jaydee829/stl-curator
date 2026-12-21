@@ -334,3 +334,18 @@ def test_full_duplicate_assignments(tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError, match="Duplicate"):
         record(root, vault, bundle, full=True)
+
+
+def test_full_requires_explicit_archive_coverage(tmp_path: Path) -> None:
+    root, vault, bundle = full_fixture(tmp_path)
+    archive = root / "release.zip"
+    archive.write_bytes(b"zip")
+    folder = vault / "Records/Full store"
+    with (folder / "inventory.jsonl").open("a") as stream:
+        stream.write(
+            json.dumps({"path": "release.zip", "size": 3, "mtime_ns": archive.stat().st_mtime_ns})
+        )
+    with pytest.raises(ValueError, match="release.zip"):
+        record(root, vault, bundle, full=True)
+    (folder / "exceptions.json").write_text('["release.zip"]')
+    record(root, vault, bundle, full=True)

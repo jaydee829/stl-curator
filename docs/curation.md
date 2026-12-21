@@ -49,7 +49,7 @@ For an expanded edition keep the original pilot inventory and membership for the
 
 - **inventory.jsonl** contains one JSON object per regular file, including archives and non-model files. Use the same path, size and mtime_ns evidence as the scanner.
 - **file-notes.json** maps each assigned relative path to its vault path without the Markdown extension. The named note must include a matching store file link.
-- **exceptions.json** lists explicitly unassigned relative paths, including metadata sidecars. Review this list before capture.
+- **exceptions.json** lists explicitly unassigned relative paths, including unassigned archives, artwork, guides and metadata sidecars. Every inventory path needs an assignment or an explicit exception. Review this list before capture.
 
 Use forward slashes relative to the store root. Keep assignments separate from alternative browse views. Archive members stay associated with their container through the private audit records. Review includes the entire store, even files at its root and newly added directories. Symbolic links and reparse points are skipped. The whole-store format includes Browse, Review and Workshop alongside the original folders and accepts JSON Lines records. Its assignments supersede pilot membership during reconciliation. Keep set references in note frontmatter. Reconciliation reports local set IDs for direct set references. Other associations, including release links, remain in the original note.
 
