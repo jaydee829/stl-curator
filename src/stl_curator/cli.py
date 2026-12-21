@@ -8,6 +8,7 @@ import typer
 from stl_curator import curation, mmf, mmf_match, mmf_releases
 from stl_curator.assembly import assembly_preview
 from stl_curator.bits import bits
+from stl_curator.catalog_history import catalog_history
 from stl_curator.config import load_config
 from stl_curator.duplicate_command import register as register_duplicates
 from stl_curator.family_review import family_review
@@ -25,6 +26,7 @@ from .attribution import attribution_review
 app = typer.Typer(help="STL library curator")
 app.command()(assembly_preview)
 app.command()(bits)
+app.command()(catalog_history)
 app.command()(family_review)
 curation.register(app)
 mmf.register(app)
