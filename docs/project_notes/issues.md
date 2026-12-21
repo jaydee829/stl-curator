@@ -99,6 +99,7 @@ This file tracks work history and ticket references.
 - 2026-12-21 — [#28](https://github.com/jaydee829/stl-curator/pull/28) — Prefer identifying body and head previews for multipart models lacking an assembly.
 - 2026-12-21 — [#6](https://github.com/jaydee829/stl-curator/issues/6) — Added replay of artwork rulings and creator suggestions from verified set and listing links.
 - 2026-12-21 — [#6](https://github.com/jaydee829/stl-curator/issues/6) — Added joint-credit safeguards, reciprocal equipment evidence, complete file subset suggestions and review of baseless variants.
+- 2026-12-21 · [#35](https://github.com/jaydee829/stl-curator/pull/35) · Track unresolved sculptors and reopen only on new evidence.
 - 2026-12-21 · [#31](https://github.com/jaydee829/stl-curator/pull/31) · Review source metadata, guest credits and paired release poses without downloading files.
 - 2026-12-21 · [#34](https://github.com/jaydee829/stl-curator/pull/34) · Review multipart assemblies and render paired views in original coordinates.
 - 2026-12-21 · [#32](https://github.com/jaydee829/stl-curator/pull/32) · Prefer the subject over antlers or wings, and exclude explicit print layouts from fallback portraits.

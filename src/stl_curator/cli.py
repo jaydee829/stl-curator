@@ -19,6 +19,8 @@ from stl_curator.preview_plan import register as register_preview_plan
 from stl_curator.project_review import project_review
 from stl_curator.review_followup import review_followup
 
+from .attribution import attribution_review
+
 app = typer.Typer(help="STL library curator")
 app.command()(assembly_preview)
 app.command()(bits)
@@ -33,6 +35,7 @@ register_duplicates(app)
 register_preview_plan(app)
 app.command()(project_review)
 app.command()(review_followup)
+app.command()(attribution_review)
 
 
 @app.callback()
