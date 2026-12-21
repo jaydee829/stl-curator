@@ -357,3 +357,77 @@ def test_full_cannot_capture_uninventoried_archive(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="new.zip"):
         record(root, vault, bundle, full=True)
     assert not bundle.exists()
+
+
+def test_monitor_reports_only_fresh_duplicate_groups(tmp_path: Path) -> None:
+    from stl_curator.monitor import monitor_store
+
+    root, vault, bundle = full_fixture(tmp_path)
+    record(root, vault, bundle, full=True)
+    (vault / "Models/Scout.md").write_text("User edit")
+    moved = tmp_path / "new mount"
+    root.rename(moved)
+    assert not monitor_store(moved, bundle)["duplicates"]
+    (moved / "renamed.obj").write_bytes(b"fake")
+    (moved / "different.stl").write_bytes(b"test")
+    (moved / "empty.stl").touch()
+    (moved / "empty2.stl").touch()
+    report = monitor_store(moved, bundle)
+    assert report["duplicates"] == [
+        {"paths": ["Kits/A & B.stl", "renamed.obj"], "existing_notes": ["Models/Scout.md"]}
+    ]
+    assert report["local"]["added"] == ["different.stl", "empty.stl", "empty2.stl", "renamed.obj"]
+    assert str(moved) not in json.dumps(report)
+    (moved / "Kits/A & B.stl").write_bytes(b"longer")
+    (moved / "changed-copy.stl").write_bytes(b"longer")
+    report = monitor_store(moved, bundle)
+    assert report["local"]["changed"] == ["Kits/A & B.stl"]
+    assert report["duplicates"][0]["paths"] == ["Kits/A & B.stl", "changed-copy.stl"]
+    (moved / "Kits/A & B.stl").unlink()
+    report = monitor_store(moved, bundle)
+    assert report["local"]["missing"] == ["Kits/A & B.stl"]
+    assert report["affected_notes"] == ["Models/Scout.md"]
+    assert (vault / "Models/Scout.md").read_text() == "User edit"
+
+
+def test_monitor_partial_library_does_not_reopen_unchanged_listings(tmp_path: Path) -> None:
+    from typer.testing import CliRunner
+
+    from stl_curator.cli import app
+    from stl_curator.mmf_snapshot import snapshot
+
+    root, _, bundle = full_fixture(tmp_path)
+    record(root, tmp_path / "reviewed", bundle, full=True)
+    old = tmp_path / "previous.json"
+    capture = tmp_path / "library.json"
+    rows = [
+        {
+            "url": f"https://myminifactory.com/object/{i}",
+            "title": "Scout",
+            "owned": True,
+            "creator": "Studio",
+            "mmf_downloaded": False,
+        }
+        for i in range(10, 14)
+    ]
+    capture.write_text(json.dumps(rows[:3]))
+    old.write_text(json.dumps(snapshot(capture)))
+    rows[1]["creator"] = "New Studio"
+    capture.write_text(json.dumps([rows[0], rows[1], rows[3]]))
+    args = [
+        "monitor",
+        "--store-root",
+        str(root),
+        "--bundle",
+        str(bundle),
+        "--capture",
+        str(capture),
+    ]
+    assert CliRunner().invoke(app, args).exit_code == 2
+    result = CliRunner().invoke(app, args + ["--previous", str(old), "--expected", "4"])
+    assert result.exit_code == 0, result.output
+    mmf = json.loads(result.stdout)["mmf"]
+    assert not mmf["complete"]
+    assert mmf["not_seen"] == [12]
+    assert mmf["added"] == [13] and mmf["changed"] == [11]
+    assert [row["url"] for row in mmf["review"]] == [rows[1]["url"], rows[3]["url"]]
