@@ -133,7 +133,7 @@ def _rank(path: PurePosixPath, size: int, title: str) -> tuple | None:
             {re.sub(r"\d+$", "", w) for w in words} & (set(title_tokens) - _GENERIC - _ACCESSORIES)
         )
     )
-    if parts & {"support", "supports"} and "unsupported" not in words:
+    if support == "unknown" and parts & {"support", "supports"}:
         support = "supported"
     if support == "unknown":
         support = _parse(_tokens(path.parent.name)).support

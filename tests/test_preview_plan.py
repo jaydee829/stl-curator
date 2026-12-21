@@ -192,6 +192,8 @@ def test_multipart_preview_prefers_identifying_features(
 @pytest.mark.parametrize(
     ("title", "assembly", "other"),
     [
+        ("Wyvern model", "Wyvern_whole_without_supports.stl", "Wyvern_whole_supported.stl"),
+        ("Wyvern model", "Wyvern_whole_no_supports.stl", "Wyvern_whole_supported.stl"),
         ("Orc", "Orc01_Unsplited_Full.stl", "Orc_Split_Armless.lys"),
         ("Lord of the Print Wyvern", "Wyvern_whole.stl", "Wyvern_whole_prusa_support.stl"),
     ],
