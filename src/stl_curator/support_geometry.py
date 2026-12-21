@@ -106,6 +106,7 @@ def support_reviews(root: Path, notes: dict[str, dict]) -> list[dict]:
     paths = {k: p for k, p in _walk(root) if p.suffix.lower() == ".stl"}
     groups = defaultdict(set)
     variants = defaultdict(set)
+    without_base = set()
     baseless = re.compile(r" (?:no ?base|without base|baseless)$")
     for key, note in notes.items():
         title = _key(note.get("title") or "")
@@ -123,15 +124,21 @@ def support_reviews(root: Path, notes: dict[str, dict]) -> list[dict]:
             # Variant suffixes can change both title and filename. Constrain these
             # additional comparisons to one folder and matching model stems.
             stem_key = baseless.sub("", part)
+            if stem_key != part:
+                without_base.add(p)
             if stem_key and not re.search(r"\bbases?\b", stem_key):
                 variants[paths[p].parent, baseless.sub("", title), stem_key].add((key, p))
             if part and not re.search(r"\bbases?\b", part):
                 groups[title, part].add((key, p))
     rows = []
     seen = set()
-    for group in [groups[k] for k in sorted(groups)] + [variants[k] for k in sorted(variants)]:
+    batches = [(False, groups[k]) for k in sorted(groups)]
+    batches.extend((True, variants[k]) for k in sorted(variants))
+    for variant, group in batches:
         for (left, a), (right, b) in combinations(sorted(group), 2):
-            if left == right or a == b or (a, b) in seen:
+            if variant and (a in without_base) == (b in without_base):
+                continue
+            if (left == right and not variant) or a == b or (a, b) in seen:
                 continue
             seen.add((a, b))
             try:

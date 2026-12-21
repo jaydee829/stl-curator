@@ -75,3 +75,15 @@ def test_compare_based_and_baseless_versions_only_in_same_folder(tmp_path: Path)
     assert all(
         not ("Elf.stl" in row["paths"] and "Other/Elf_no_base.stl" in row["paths"]) for row in rows
     )
+
+
+def test_same_note_only_adds_actual_base_variants(tmp_path: Path) -> None:
+    names = ["Elf.stl", "Elf_supported.stl", "Elf_no_base.stl", "Other/Elf_no_base.stl"]
+    (tmp_path / "Other").mkdir()
+    for name in names:
+        (tmp_path / name).write_bytes(b"invalid")
+    reviews = support_reviews(tmp_path, {"owner": {"title": "Elf", "files": names}})
+    assert {tuple(sorted(r["paths"])) for r in reviews} == {
+        ("Elf.stl", "Elf_no_base.stl"),
+        ("Elf_no_base.stl", "Elf_supported.stl"),
+    }
