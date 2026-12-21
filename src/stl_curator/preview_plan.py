@@ -115,12 +115,23 @@ def _rank(path: PurePosixPath, size: int, title: str) -> tuple | None:
         return None
     # Compare part labels outside the title so a model named "Severed Head" stays whole.
     parts = words.difference(title_tokens)
+    if "plate" in parts and re.search(r"\b(?:print|build|printing) plate\b", " ".join(tokens)):
+        return None
+    # Exporters often name the assembly simply whole.stl and prefix only the parts.
+    fragments = {"arm", "leg", "claw", "wing", "tail", "hand", "foot", "antler"}
+    assembly = bool(parts & {"whole", "assembled", "complete"})
+    fragment = not assembly and any(
+        word in parts
+        and word.removesuffix("s") in fragments
+        and not {"with", "without", "no", "plus"}.intersection(tokens[:i])
+        for i, word in enumerate(tokens)
+    )
     detail = 0
     if parts & {"body", "torso"}:
         detail = 2
     elif parts & {"head", "heads"}:
         detail = 1
-    elif parts & {"arm", "leg", "claw", "wing", "tail", "hand", "foot"}:
+    elif fragment:
         detail = -1
     elif parts & {"base", "bases"} and not accessory:
         detail = 3
@@ -139,6 +150,7 @@ def _rank(path: PurePosixPath, size: int, title: str) -> tuple | None:
         support = _parse(_tokens(path.parent.name)).support
     return (
         not accessory,
+        not fragment,
         # A project can show just the rider. Keep qualified variants below the named assembly.
         bool(
             named
@@ -146,8 +158,8 @@ def _rank(path: PurePosixPath, size: int, title: str) -> tuple | None:
             and tokens[-1] in {"whole", "assembled", "complete"}
         ),
         named and tokens == title_tokens,
-        unsplit or (named and bool(parts & {"whole", "assembled", "complete"})),
-        detail if named else 0,
+        unsplit or assembly,
+        detail if named else min(detail, 0),
         ext in {".lys", ".chitubox"},
         bool(words & {"whole", "assembled", "complete"}),
         support == "unsupported",
