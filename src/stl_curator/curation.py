@@ -18,6 +18,7 @@ from stl_curator.catalog_command import _ordinary_chain
 from stl_curator.catalog_inventory import _id, _scan
 from stl_curator.catalog_notes import _check_relative_path
 from stl_curator.catalog_previews import _relative_art_path
+from stl_curator.duplicate_scan import _walk
 
 _MEMBERS = "Records/Curated membership.json"
 _MACHINE = "Records/Machine inventory.json"
@@ -52,9 +53,12 @@ def _separate(*paths: Path) -> None:
                 raise ValueError("Use separate store, vault and bundle directories.")
 
 
-def _files(root: Path) -> list[Path]:
+def _files(root: Path, full: bool = False) -> list[Path]:
     files = []
-    for name in ["Models", "Sets", "Records", "MMF", "Images"]:
+    folders = ["Models", "Sets", "Records", "MMF", "Images"]
+    if full:
+        folders.extend(["Browse", "Review", "Workshop"])
+    for name in folders:
         folder = _child(root, name)
         if folder.exists():
             pending = [folder]
@@ -93,12 +97,68 @@ def _scan_scope(root: Path, folders: list[str]) -> dict[str, list[int]]:
     return current
 
 
+_FULL = "Records/Full store/"
+
+
+def _inventory(text: str) -> dict[str, list[int]]:
+    result = {}
+    for line in text.splitlines():
+        row = json.loads(line)
+        key = row["path"]
+        _check_relative_path(key)
+        if (
+            key in result
+            or type(row["size"]) is not int
+            or type(row["mtime_ns"]) is not int
+            or row["size"] < 0
+        ):
+            raise ValueError(f"Invalid inventory evidence for {key}")
+        result[key] = [row["size"], row["mtime_ns"]]
+    if not result:
+        raise ValueError("Empty full inventory")
+    return result
+
+
+def _unique(pairs: list[tuple[str, str]]) -> dict[str, str]:
+    result = {}
+    for k, v in pairs:
+        if k in result:
+            raise ValueError(f"Duplicate file assignment {k}")
+        result[k] = v
+    return result
+
+
+def _full_members(data: dict) -> dict:
+    notes = data["notes"]
+    owners = json.loads(notes[_FULL + "file-notes.json"]["text"], object_pairs_hook=_unique)
+    exceptions = json.loads(notes[_FULL + "exceptions.json"]["text"])
+    if not isinstance(owners, dict) or not isinstance(exceptions, list):
+        raise TypeError("Expected file assignments and an exception list")
+    by_note: dict[str, list[str]] = {}
+    for path, note in owners.items():
+        if not isinstance(note, str) or not note.startswith(
+            ("Models/", "MMF/", "Review/", "Workshop/", "Browse/")
+        ):
+            raise ValueError(f"Invalid note assignment for {path}")
+        by_note.setdefault(note + ".md", []).append(path)
+    return {
+        "items": [{"note": n, "set": "", "files": paths} for n, paths in by_note.items()],
+        "unassigned": exceptions,
+    }
+
+
 def _compare(root: Path, data: dict) -> dict[str, list[str]]:
     old = data["evidence"]
-    new = _scan_scope(root, data["folders"])
+    if data["schema_version"] == 2:
+        new = {}
+        for key, path in _walk(root):
+            st = path.stat()
+            new[key] = [st.st_size, st.st_mtime_ns]
+    else:
+        new = _scan_scope(root, data["folders"])
     # Only directly claimed set images may extend the scan beyond its folders.
     machine = json.loads(data["notes"][_MACHINE]["text"])
-    for group in machine.get("sets", []):
+    for group in machine.get("sets", []) if data["schema_version"] == 1 else []:
         for asset in group.get("sidecars", []):
             if asset.get("preview_role") == "set" and (image := root_image(root, asset["path"])):
                 new.update(_evidence(image))
@@ -110,8 +170,9 @@ def _compare(root: Path, data: dict) -> dict[str, list[str]]:
 
 
 def _validate(data: dict) -> None:
-    if data.get("schema_version") != 1 or not data.get("store_id"):
-        raise ValueError("Expected a version 1 curation bundle with a store ID.")
+    full = data.get("schema_version") == 2
+    if data.get("schema_version") not in (1, 2) or not data.get("store_id"):
+        raise ValueError("Expected a version 1 or 2 curation bundle with a store ID.")
     records = data["notes"]
     members = json.loads(records[_MEMBERS]["text"])
     machine = json.loads(records[_MACHINE]["text"])
@@ -122,7 +183,14 @@ def _validate(data: dict) -> None:
         or members["store_id"] != data["store_id"]
     ):
         raise ValueError("Expected matching version 2 membership and inventory for this store.")
-    if (
+    if full:
+        if (
+            data["folders"]
+            or _inventory(records[_FULL + "inventory.jsonl"]["text"]) != data["evidence"]
+        ):
+            raise ValueError("Full inventory differs from recorded evidence")
+        members = _full_members(data)
+    elif (
         _evidence(machine) != data["evidence"]
         or sorted({f for row in machine["sources"] for f in row["scan_folders"]}) != data["folders"]
     ):
@@ -145,15 +213,17 @@ def _validate(data: dict) -> None:
     claimed = set()
     seen = set()
     for item in members["items"]:
-        name = "Models/" + item["note"]
+        name = ("" if full else "Models/") + item["note"]
         if name not in records or name.casefold() in seen or not item["files"]:
-            raise ValueError(f"Missing or duplicate reviewed model {name}")
+            raise ValueError(f"Missing or duplicate reviewed model assignment {name}")
         seen.add(name.casefold())
         note = records[name]
         group = item["set"]
         if group and f"Sets/{group}.md" not in records:
             raise ValueError(f"Missing reviewed set {group}")
-        if frontmatter.loads(note["text"]).get("set", "") != (f"[[{group}]]" if group else ""):
+        if not full and frontmatter.loads(note["text"]).get("set", "") != (
+            f"[[{group}]]" if group else ""
+        ):
             raise ValueError(f"Review set membership for {name}")
         links = {
             unquote(link)
@@ -163,15 +233,17 @@ def _validate(data: dict) -> None:
             if file.casefold() in claimed or file not in data["evidence"] or file not in links:
                 raise ValueError(f"Conflicting or unverified assignment {file} in {name}")
             claimed.add(file.casefold())
-    if seen != {n.casefold() for n in records if n.startswith("Models/")}:
+    if not full and seen != {n.casefold() for n in records if n.startswith("Models/")}:
         raise ValueError("Review model notes not included in membership.")
     for file in members["unassigned"]:
         if file.casefold() in claimed or file not in data["evidence"]:
             raise ValueError(f"Invalid exception {file}")
         claimed.add(file.casefold())
     for file in data["evidence"]:
-        if PurePosixPath(file).suffix.lower() in _MODEL and file.casefold() not in claimed:
-            raise ValueError(f"Review unclaimed file {file}")
+        if (
+            full or PurePosixPath(file).suffix.lower() in _MODEL
+        ) and file.casefold() not in claimed:
+            raise ValueError(f"Review unclaimed file {file} for assignment")
 
 
 def _load(bundle: Path) -> dict:
@@ -196,6 +268,9 @@ def reconcile(bundle: Path, inventory: dict) -> dict:
     prior = data["evidence"]
     records = data["notes"]
     members = json.loads(records[_MEMBERS]["text"])
+    full = data["schema_version"] == 2
+    if full:
+        members = _full_members(data)
     sets = {
         n.removeprefix("Sets/").removesuffix(".md"): {"id": row["id"], "note": n, "members": []}
         for n, row in records.items()
@@ -203,9 +278,15 @@ def reconcile(bundle: Path, inventory: dict) -> dict:
     }
     items = []
     for member in members["items"]:
-        path = "Models/" + member["note"]
+        path = ("" if full else "Models/") + member["note"]
         note = records[path]
-        group = sets[member["set"]] if member["set"] else None
+        if full:
+            ref = frontmatter.loads(note["text"]).get("set")
+            if isinstance(ref, str) and ref.startswith("[[") and ref.endswith("]]"):
+                member["set"] = ref[2:-2].split("|")[0].removeprefix("Sets/")
+            group = sets.get(member["set"])
+        else:
+            group = sets[member["set"]] if member["set"] else None
         if group:
             group["members"].append(note["id"])
         outside = []
@@ -237,7 +318,7 @@ def reconcile(bundle: Path, inventory: dict) -> dict:
     }
 
 
-def record(root: Path, vault: Path, bundle: Path) -> dict:
+def record(root: Path, vault: Path, bundle: Path, *, full: bool = False) -> dict:
     """Capture reviewed membership, sections, media and annotations into a new private bundle."""
     _separate(root, vault, bundle)
     if bundle.exists():
@@ -247,10 +328,10 @@ def record(root: Path, vault: Path, bundle: Path) -> dict:
     store = machine["store_id"]
     folders = sorted({f for row in machine["sources"] for f in row["scan_folders"]})
     evidence = _evidence(machine)
-    notes = {}
+    notes: dict[str, dict] = {}
     assets = {}
     prefix = root.as_uri().rstrip("/") + "/"
-    for path in _files(vault):
+    for path in _files(vault, full):
         name = path.relative_to(vault).as_posix()
         _child(vault, name)
         if name == _RECEIPT:
@@ -260,7 +341,7 @@ def record(root: Path, vault: Path, bundle: Path) -> dict:
                 raise ValueError(f"Unsupported media {name}")
             assets[name] = _digest(path.read_bytes())
             continue
-        if path.suffix not in {".md", ".json"}:
+        if path.suffix not in {".md", ".json"} and not (full and path.suffix == ".jsonl"):
             raise ValueError(f"Unsupported record {name}")
         text = path.read_bytes().decode("utf-8")
         if _MARKER in text:
@@ -274,6 +355,8 @@ def record(root: Path, vault: Path, bundle: Path) -> dict:
                 return '"' + file + '"'
 
             text = re.sub(r'"(file:///[^"]+)"', local_image, text)
+        if full:
+            text = text.replace("<" + prefix.rstrip("/") + ">", "<" + _MARKER + ">")
         text = text.replace("<" + prefix, "<" + _MARKER)
         if "file:///" in text:
             raise ValueError(f"Review unrecognized absolute file links in {name}")
@@ -286,7 +369,7 @@ def record(root: Path, vault: Path, bundle: Path) -> dict:
             if files:
                 sections.append({"heading": section.splitlines()[0].strip("# "), "links": files})
         notes[name] = {"id": _id("curated", store, name), "text": text, "sections": sections}
-    data = {
+    data: dict = {
         "schema_version": 1,
         "store_id": store,
         "folders": folders,
@@ -294,9 +377,15 @@ def record(root: Path, vault: Path, bundle: Path) -> dict:
         "notes": notes,
         "assets": assets,
     }
+    if full:
+        data.update(
+            schema_version=2,
+            folders=[],
+            evidence=_inventory(notes[_FULL + "inventory.jsonl"]["text"]),
+        )
     _validate(data)
     diff = _compare(root, data)
-    if diff["missing"] or diff["changed"]:
+    if diff["missing"] or diff["changed"] or (full and diff["added"]):
         raise ValueError(f"Stale evidence: {diff}")
     bundle.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=bundle.parent) as temp:
@@ -314,7 +403,9 @@ def record(root: Path, vault: Path, bundle: Path) -> dict:
     return {
         "notes": len(notes),
         "assets": len(assets),
-        "folders": len(folders),
+        "folders": len({PurePosixPath(k).parent for k in data["evidence"]})
+        if full
+        else len(folders),
         "added": len(diff["added"]),
     }
 
@@ -366,7 +457,9 @@ def replay(root: Path, bundle: Path, vault: Path) -> dict:
                 raise ValueError(f"Corrupt image {name}")
             emit(base, name, raw)
         for name, note in data["notes"].items():
-            if Path(name).suffix not in {".md", ".json"}:
+            if Path(name).suffix not in {".md", ".json"} and not (
+                data["schema_version"] == 2 and Path(name).suffix == ".jsonl"
+            ):
                 raise ValueError("Invalid note entry.")
             emit(base, name, note["text"].replace(_MARKER, prefix).encode())
         if not existing:
@@ -396,14 +489,14 @@ def register(app: typer.Typer) -> None:
                 raise ValueError("Provide --store-root or use reconcile with --inventory.")
             elif action == "check":
                 result = changes(store_root, bundle)
-            elif action in ("record", "replay") and vault:
+            elif action in ("record", "record-full", "replay") and vault:
                 result = (
-                    record(store_root, vault, bundle)
-                    if action == "record"
+                    record(store_root, vault, bundle, full=action == "record-full")
+                    if action != "replay"
                     else replay(store_root, bundle, vault)
                 )
             else:
-                raise ValueError("Use record or replay with --vault, or check.")
+                raise ValueError("Use record, record-full or replay with --vault, or check.")
         except (ValueError, OSError, KeyError, TypeError, AttributeError) as exc:
             raise typer.BadParameter(str(exc)) from exc
         typer.echo(json.dumps(result, indent=2))

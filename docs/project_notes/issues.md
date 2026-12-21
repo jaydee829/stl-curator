@@ -83,6 +83,7 @@ This file tracks work history and ticket references.
 - 2026-12-20 — [#4](https://github.com/jaydee829/stl-curator/issues/4) — Added private [release evaluation](../mmf-evaluation.md) with per-creator precision and coverage.
 - 2026-12-20 — [#4](https://github.com/jaydee829/stl-curator/issues/4) — Added [offline candidate triage](../mmf.md#triage-candidate-paths-offline) with archive evidence and ambiguous listing checks.
 - 2026-12-20 — [#4](https://github.com/jaydee829/stl-curator/issues/4) — Added [Object Parts comparison](../mmf.md#compare-mmf-object-parts) with size and shared filename evidence.
+- 2026-12-20 · [#6](https://github.com/jaydee829/stl-curator/issues/6) · Extended reviewed replay to full-store assignments, workshop and review pages, archive evidence and monitoring of root files and new folders.
 - 2026-12-20 — [#6](https://github.com/jaydee829/stl-curator/issues/6) — Added read-only [duplicate review](../duplicates.md) with private resumable scans and source attribution.
 
 - 2026-12-20 — [#16](https://github.com/jaydee829/stl-curator/issues/16) — Explained blocked MMF links in preview and apply. Verified that unverified ownership leaves model bytes unchanged and creates no pages.
