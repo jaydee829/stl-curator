@@ -104,3 +104,25 @@ def test_full_mesh_beats_unrelated_project_and_parts(tmp_path: Path) -> None:
 @pytest.mark.parametrize("owner", ["../outside", r"C:\models\Other", r"..\other", "note:stream"])
 def test_reject_unsafe_owner(tmp_path: Path, owner: str) -> None:
     plan(tmp_path, {"Knight.stl": (owner, 10)}, invalid=True)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Knight_with_base.lys",
+        "Knight_with_base_complete.stl",
+        "KnightWithoutBase.lys",
+        "Knight-no-base.stl",
+    ],
+)
+def test_included_or_excluded_base_is_a_model_variant(tmp_path: Path, name: str) -> None:
+    (tmp_path / "Knight.md").write_text("# Knight")
+    report = plan(
+        tmp_path,
+        {
+            name: ("Knight", 500),
+            "Knight Base.lys": ("Knight", 900),
+            "Knight_torso.stl": ("Knight", 100),
+        },
+    )
+    assert report["suggestions"][0]["filename"] == name

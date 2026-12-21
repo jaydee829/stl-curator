@@ -86,8 +86,8 @@ def _missing_poses(body: str) -> list[str]:
     return missing
 
 
-def _words(name: str) -> set[str]:
-    return {t.casefold() for t in _tokens(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name))}
+def _words(name: str) -> list[str]:
+    return [t.casefold() for t in _tokens(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name))]
 
 
 def _rank(path: PurePosixPath, size: int, title: str) -> tuple | None:
@@ -99,11 +99,17 @@ def _rank(path: PurePosixPath, size: int, title: str) -> tuple | None:
         or "__MACOSX" in path.parts
     ):
         return None
-    words = _words(path.stem)
+    tokens = _words(path.stem)
+    words = set(tokens)
     named = any(
-        w.isalpha() and len(w) > 1 for w in (words & _words(title)) - _GENERIC - _ACCESSORIES
+        w.isalpha() and len(w) > 1
+        for w in (words.intersection(_words(title))) - _GENERIC - _ACCESSORIES
     )
-    accessory = bool(words & _ACCESSORIES)
+    accessory = any(
+        token in _ACCESSORIES
+        and (i == 0 or tokens[i - 1] not in {"with", "without", "no", "plus", "and"})
+        for i, token in enumerate(tokens)
+    )
     if ext == ".lys" and (accessory or not named):
         return None
     support = _parse(_tokens(path.stem)).support
