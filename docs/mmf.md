@@ -196,3 +196,9 @@ size or rule out a different export of the same model.
 Whole creator fields compare AG with Artisan Guild, AvG with Archvillain Games, and LotP or Lord of the Print with Rescale Miniatures. This comparison leaves original credits and ownership records intact. Gallery, release and duplicate matching still require their usual evidence.
 
 For private review scripts, pass store-relative paths to the Python function stl_curator.creators.creator_signals. It groups matching paths by creator. Review any conflicting signals and collaboration labels before adding a credit. A shared title, a familiar export program or a publicly available model cannot establish which file you have.
+
+## Compare set artwork
+
+Use `stl_curator.mmf_triage.review_set_receipt` before escalating a receipt with a smaller set count. Pass the full library and empty labels for an initial screen. For `compare_artwork`, inspect both images and assign the same label only to visually matching models. Count each assembled model once. Exclude scale figures, supports and separate parts.
+
+For example, two huts in a package and the same two huts plus a tower in a listing yield `subset` with the tower listed as additional. Record the purchase separately from local coverage. Verify the archive contents before marking anything missing. Preserve `review` for duplicate listings or unsupported comparisons. This helper compares reviewer annotations and does not inspect pixels or change ownership.
