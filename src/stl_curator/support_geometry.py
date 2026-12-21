@@ -101,10 +101,27 @@ def _read(path: Path) -> np.ndarray:
         return np.memmap(stream, mode="r", offset=84, dtype=_STL, shape=(count,))["xyz"]
 
 
+_WITHOUT_BASE = re.compile(r" (?:no ?base|without base|baseless)$")
+_WITH_BASE = re.compile(r" (?:with base|plus base|and base|based|simple base)$")
+
+
+def _variant_key(label: str) -> str:
+    name = _key(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", label))
+    return re.sub(
+        r"^(?:stl |lys )?(?:sup |supported |unsupported )?| (?:sup|unsupported|beefed)$", "", name
+    ).strip()
+
+
+def _model_name(label: str) -> str:
+    return _WITH_BASE.sub("", _WITHOUT_BASE.sub("", label))
+
+
 def support_reviews(root: Path, notes: dict[str, dict]) -> list[dict]:
-    """Compare corresponding loose STL parts in different notes with the same title."""
+    """Compare corresponding loose STL parts in matching notes and same-folder baseless variants."""
     paths = {k: p for k, p in _walk(root) if p.suffix.lower() == ".stl"}
     groups = defaultdict(set)
+    variants = defaultdict(set)
+    without_base = set()
     for key, note in notes.items():
         title = _key(note.get("title") or "")
         if not title or note.get("kind") in {"release", "set", "bundle", "index"}:
@@ -118,13 +135,29 @@ def support_reviews(root: Path, notes: dict[str, dict]) -> list[dict]:
                 "",
                 stem,
             ).strip()
+            # Variant suffixes can change both title and filename. Constrain these
+            # additional comparisons to one folder and matching model stems.
+            variant_part = _variant_key(paths[p].stem)
+            stem_key = _model_name(variant_part)
+            if _WITHOUT_BASE.search(variant_part):
+                without_base.add(p)
+            if stem_key and not re.search(r"\bbases?\b", stem_key):
+                variants[paths[p].parent, _model_name(_variant_key(note["title"])), stem_key].add(
+                    (key, p)
+                )
             if part and not re.search(r"\bbases?\b", part):
                 groups[title, part].add((key, p))
     rows = []
-    for group in (groups[k] for k in sorted(groups)):
+    seen = set()
+    batches = [(False, groups[k]) for k in sorted(groups)]
+    batches.extend((True, variants[k]) for k in sorted(variants))
+    for variant, group in batches:
         for (left, a), (right, b) in combinations(sorted(group), 2):
-            if left == right or a == b:
+            if variant and (a in without_base) == (b in without_base):
                 continue
+            if (left == right and not variant) or a == b or (a, b) in seen:
+                continue
+            seen.add((a, b))
             try:
                 result = compare_surfaces(_read(paths[a]), _read(paths[b]))
             except (OSError, ValueError, np.linalg.LinAlgError) as exc:

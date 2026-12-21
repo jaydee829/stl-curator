@@ -52,3 +52,54 @@ def test_report_repeated_titles_keeps_sources(tmp_path: Path) -> None:
     assert row["status"] == "contained"
     assert row["paths"] == ["One/Spider.stl", "Two/Spider_Sup.stl"]
     assert row["notes"] == ["0", "1"]
+
+
+def test_compare_based_and_baseless_versions_only_in_same_folder(tmp_path: Path) -> None:
+
+    names = [
+        "Elf.stl",
+        "Elf_no_base.stl",
+        "Elf nobase.stl",
+        "Elf_base.stl",
+        "Other/Elf_no_base.stl",
+    ]
+    (tmp_path / "Other").mkdir()
+    for name in names:
+        (tmp_path / name).write_bytes(b"invalid")
+    rows = support_reviews(
+        tmp_path, {name: {"title": Path(name).stem, "files": [name]} for name in names}
+    )
+    assert any(set(row["paths"]) == {"Elf.stl", "Elf_no_base.stl"} for row in rows)
+    assert any(set(row["paths"]) == {"Elf.stl", "Elf nobase.stl"} for row in rows)
+    assert all("Elf_base.stl" not in row["paths"] for row in rows)
+    assert all(
+        not ("Elf.stl" in row["paths"] and "Other/Elf_no_base.stl" in row["paths"]) for row in rows
+    )
+
+
+def test_same_note_only_adds_actual_base_variants(tmp_path: Path) -> None:
+    names = ["Elf.stl", "Elf_supported.stl", "Elf_no_base.stl", "Other/Elf_no_base.stl"]
+    (tmp_path / "Other").mkdir()
+    for name in names:
+        (tmp_path / name).write_bytes(b"invalid")
+    reviews = support_reviews(tmp_path, {"owner": {"title": "Elf", "files": names}})
+    assert {tuple(sorted(r["paths"])) for r in reviews} == {
+        ("Elf.stl", "Elf_no_base.stl"),
+        ("Elf_no_base.stl", "Elf_supported.stl"),
+    }
+
+
+def test_explicit_based_variants_are_models_even_across_titles(tmp_path: Path) -> None:
+    names = [
+        "Elf_with_base.stl",
+        "Elf based.stl",
+        "Elf_no_base.stl",
+        "ElfBase.stl",
+        "ElfWithoutBase.stl",
+    ]
+    for name in names:
+        (tmp_path / name).write_bytes(b"invalid")
+    rows = support_reviews(tmp_path, {n: {"title": Path(n).stem, "files": [n]} for n in names})
+    assert {frozenset(r["paths"]) for r in rows} == {
+        frozenset([a, b]) for a in names[:2] for b in (names[2], names[4])
+    }
