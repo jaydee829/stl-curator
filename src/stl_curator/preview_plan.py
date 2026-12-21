@@ -69,6 +69,12 @@ def _missing_poses(body: str) -> list[str]:
         if name.casefold() == "poses":
             poses_level = level
             continue
+        if re.match(
+            r"pose\s+(?:(?:and|&)\s+base|pairings?|references?|index|table|guide|overview)\b",
+            name,
+            re.IGNORECASE,
+        ):
+            continue
         if not (
             (poses_level is not None and level == poses_level + 1)
             or re.match(r"pose(?:\b|\d)", name, re.IGNORECASE)

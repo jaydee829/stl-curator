@@ -41,7 +41,7 @@ def test_only_mapped_models_without_embeds_get_fallback(tmp_path: Path) -> None:
     (tmp_path / "Drake.md").write_text(
         "![[Drake.png|400]]\n## Poses\n### Flying\n![x](fly.jpg)\n### Walking\n### Resting\n![[rest.jpg]]"
     )
-    body = "# Knight\n## Pose 1\n[[reference]]"
+    body = "# Knight\n## Pose 1\n[[reference]]\n## Pose and base pairing\n| Pose | Base |"
     (tmp_path / "Knight.md").write_text(body)
     before = (tmp_path / "Knight.md").read_bytes()
     report = plan(
