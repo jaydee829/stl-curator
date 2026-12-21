@@ -59,3 +59,14 @@ def test_unverified_parent_and_conflicting_prior_never_silently_win() -> None:
         creator_proposals(notes, {"Kit": {"creator": "Arcane Minis"}}, listings)["local"]["creator"]
         == "Sordane Publishing"
     )
+
+
+def test_parent_candidate_can_block_but_never_supply_a_credit() -> None:
+    notes = {"local": {"set": "Kit", "mmf_id": 4}, "other": {"set": "Kit"}}
+    listings = {"4": {"creator": "Sordane Publishing"}}
+    parent = {"creator_candidate": "Artisan Guild"}
+    assert not creator_proposals(notes, {"Kit": parent}, listings)
+    parent["creator_candidate"] = "Arcane Minis"
+    assert creator_proposals(notes, {"Kit": parent}, listings) == {
+        "local": {"creator": "Sordane Publishing", "sources": ["MMF 4"]}
+    }

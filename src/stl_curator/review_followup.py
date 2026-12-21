@@ -76,6 +76,7 @@ def creator_proposals(
         if note.get("creator"):
             continue
         evidence = _credits(note, listings, key)
+        candidates = [note.get("creator_candidate")]
         group = note.get("set")
         if group:
             if not isinstance(group, str):
@@ -84,16 +85,14 @@ def creator_proposals(
                 group = group[2:-2]
             if group not in sets:
                 continue
-            parent = _credits(sets[group], listings, group)
-
-            evidence.update(parent)
-            if sets[group].get("creator_candidate") and parent:
-                evidence[f"{group} candidate"] = sets[group]["creator_candidate"]
+            evidence.update(_credits(sets[group], listings, group))
+            candidates.append(sets[group].get("creator_candidate"))
         if not evidence or not all(isinstance(v, str) and v.strip() for v in evidence.values()):
             continue
         names = {canonical_creator(v.strip()) for v in evidence.values()}
-        if note.get("creator_candidate"):
-            names.add(canonical_creator(note["creator_candidate"].strip()))
+        for candidate in candidates:
+            if candidate:
+                names.add(canonical_creator(candidate.strip()))
         if len(names) == 1:
             result[key] = {"creator": names.pop(), "sources": sorted(evidence)}
     return result
