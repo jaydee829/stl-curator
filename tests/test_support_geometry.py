@@ -52,3 +52,26 @@ def test_report_repeated_titles_keeps_sources(tmp_path: Path) -> None:
     assert row["status"] == "contained"
     assert row["paths"] == ["One/Spider.stl", "Two/Spider_Sup.stl"]
     assert row["notes"] == ["0", "1"]
+
+
+def test_compare_based_and_baseless_versions_only_in_same_folder(tmp_path: Path) -> None:
+
+    names = [
+        "Elf.stl",
+        "Elf_no_base.stl",
+        "Elf nobase.stl",
+        "Elf_base.stl",
+        "Other/Elf_no_base.stl",
+    ]
+    (tmp_path / "Other").mkdir()
+    for name in names:
+        (tmp_path / name).write_bytes(b"invalid")
+    rows = support_reviews(
+        tmp_path, {name: {"title": Path(name).stem, "files": [name]} for name in names}
+    )
+    assert any(set(row["paths"]) == {"Elf.stl", "Elf_no_base.stl"} for row in rows)
+    assert any(set(row["paths"]) == {"Elf.stl", "Elf nobase.stl"} for row in rows)
+    assert all("Elf_base.stl" not in row["paths"] for row in rows)
+    assert all(
+        not ("Elf.stl" in row["paths"] and "Other/Elf_no_base.stl" in row["paths"]) for row in rows
+    )

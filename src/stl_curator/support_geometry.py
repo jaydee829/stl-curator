@@ -102,9 +102,11 @@ def _read(path: Path) -> np.ndarray:
 
 
 def support_reviews(root: Path, notes: dict[str, dict]) -> list[dict]:
-    """Compare corresponding loose STL parts in different notes with the same title."""
+    """Compare corresponding loose STL parts in matching notes and same-folder baseless variants."""
     paths = {k: p for k, p in _walk(root) if p.suffix.lower() == ".stl"}
     groups = defaultdict(set)
+    variants = defaultdict(set)
+    baseless = re.compile(r" (?:no ?base|without base|baseless)$")
     for key, note in notes.items():
         title = _key(note.get("title") or "")
         if not title or note.get("kind") in {"release", "set", "bundle", "index"}:
@@ -118,13 +120,20 @@ def support_reviews(root: Path, notes: dict[str, dict]) -> list[dict]:
                 "",
                 stem,
             ).strip()
+            # Variant suffixes can change both title and filename. Constrain these
+            # additional comparisons to one folder and matching model stems.
+            stem_key = baseless.sub("", part)
+            if stem_key and not re.search(r"\bbases?\b", stem_key):
+                variants[paths[p].parent, baseless.sub("", title), stem_key].add((key, p))
             if part and not re.search(r"\bbases?\b", part):
                 groups[title, part].add((key, p))
     rows = []
-    for group in (groups[k] for k in sorted(groups)):
+    seen = set()
+    for group in [groups[k] for k in sorted(groups)] + [variants[k] for k in sorted(variants)]:
         for (left, a), (right, b) in combinations(sorted(group), 2):
-            if left == right or a == b:
+            if left == right or a == b or (a, b) in seen:
                 continue
+            seen.add((a, b))
             try:
                 result = compare_surfaces(_read(paths[a]), _read(paths[b]))
             except (OSError, ValueError, np.linalg.LinAlgError) as exc:
