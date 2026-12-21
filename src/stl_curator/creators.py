@@ -6,6 +6,9 @@ from collections.abc import Iterable
 from pathlib import PurePosixPath
 
 _NAMES = {
+    "Epic Miniatures": ("Epic-Miniatures",),
+    "The Dragon Trappers Lodge": ("Dragon Trappers Lodge", "DTL"),
+    "Sordane Publishing": ("Arcane Minis",),
     "Hero Forge": ("HeroForge",),
     "Artisan Guild": ("AG",),
     "Archvillain Games": ("AvG",),

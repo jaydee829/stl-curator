@@ -187,3 +187,20 @@ def test_multipart_preview_prefers_identifying_features(
         },
     )
     assert report["suggestions"][0]["source"] == primary
+
+
+@pytest.mark.parametrize(
+    ("title", "assembly", "other"),
+    [
+        ("Wyvern model", "Wyvern_whole_without_supports.stl", "Wyvern_whole_supported.stl"),
+        ("Wyvern model", "Wyvern_whole_no_supports.stl", "Wyvern_whole_supported.stl"),
+        ("Orc", "Orc01_Unsplited_Full.stl", "Orc_Split_Armless.lys"),
+        ("Lord of the Print Wyvern", "Wyvern_whole.stl", "Wyvern_whole_prusa_support.stl"),
+    ],
+)
+def test_unsplit_files_and_unobstructed_assemblies(
+    tmp_path: Path, title: str, assembly: str, other: str
+) -> None:
+    (tmp_path / f"{title}.md").write_text(f"# {title}")
+    report = plan(tmp_path, {assembly: (title, 10), other: (title, 5000)})
+    assert report["suggestions"][0]["source"] == assembly

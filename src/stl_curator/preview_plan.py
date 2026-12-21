@@ -125,6 +125,16 @@ def _rank(path: PurePosixPath, size: int, title: str) -> tuple | None:
     elif parts & {"base", "bases"} and not accessory:
         detail = 3
     support = _parse(_tokens(path.stem)).support
+    # Some exports use an attached pose number and the spelling "Unsplited".
+    unsplit = (
+        bool(parts & {"unsplit", "unsplited", "unsplitted"})
+        and "full" in parts
+        and bool(
+            {re.sub(r"\d+$", "", w) for w in words} & (set(title_tokens) - _GENERIC - _ACCESSORIES)
+        )
+    )
+    if support == "unknown" and parts & {"support", "supports"}:
+        support = "supported"
     if support == "unknown":
         support = _parse(_tokens(path.parent.name)).support
     return (
@@ -136,7 +146,7 @@ def _rank(path: PurePosixPath, size: int, title: str) -> tuple | None:
             and tokens[-1] in {"whole", "assembled", "complete"}
         ),
         named and tokens == title_tokens,
-        named and bool(parts & {"whole", "assembled", "complete"}),
+        unsplit or (named and bool(parts & {"whole", "assembled", "complete"})),
         detail if named else 0,
         ext in {".lys", ".chitubox"},
         bool(words & {"whole", "assembled", "complete"}),

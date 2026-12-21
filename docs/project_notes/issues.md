@@ -95,3 +95,4 @@ This file tracks work history and ticket references.
 - 2026-12-21 — [#6](https://github.com/jaydee829/stl-curator/issues/6) — Recover Chitubox previews and check ordered project geometry against STL files.
 - 2026-12-21 — [#28](https://github.com/jaydee829/stl-curator/pull/28) — Added project review for uniform scale, embedded source labels, artwork recovery and versioned creator suggestions.
 - 2026-12-21 — [#28](https://github.com/jaydee829/stl-curator/pull/28) — Prefer identifying body and head previews for multipart models lacking an assembly.
+- 2026-12-21 — [#6](https://github.com/jaydee829/stl-curator/issues/6) — Added replay of artwork rulings and creator suggestions from verified set and listing links.

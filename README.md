@@ -20,3 +20,4 @@ Run `uv run stl-curator bits "Records/Full store/file-notes.json"` from a projec
 Add `--context` to rank suggestions by shared release folder, named range or character, then matching equipment. Add `--inventory inventory.jsonl` to include nearby artwork and instructions from relative `path` entries. This implies `--context`.
 
 A folder needs supporting evidence such as a release marker, matching range, modular guide or another model with matching equipment. Detached packs can still be found by name. The report gives one row per candidate pair. The two example paths locate the notes. They do not describe a verified pairing. The parts field retains the exact normalized name matches. Inspect the references before approving links. Keep a set-only association if the evidence supports membership but leaves compatibility uncertain.
+- [Review follow-up](docs/review-followup.md) replays repeated-title rulings and checks creator evidence from verified set memberships.
