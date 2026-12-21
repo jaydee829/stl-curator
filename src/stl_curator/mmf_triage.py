@@ -184,7 +184,7 @@ def review_set_receipt(
     """
     receipt = _set_title(title)
     studio = canonical_creator(creator).strip().casefold()
-    candidates = {}
+    candidates: dict[int, int | None] = {}
     if receipt and studio:
         for i, row in library.items():
             label, credit = row.get("title"), row.get("creator")
@@ -192,16 +192,15 @@ def review_set_receipt(
                 continue
             item = _set_title(label)
             if (
-                item
-                and item[0] == receipt[0]
+                _collision_key(label) == receipt[0]
                 and canonical_creator(credit).strip().casefold() == studio
             ):
-                candidates[i] = item[1]
+                candidates[i] = item[1] if item and item[0] == receipt[0] else None
     result: dict = {"status": "review", "candidates": sorted(candidates)}
     if not receipt or len(candidates) != 1:
         return result
     i, count = next(iter(candidates.items()))
-    if count <= receipt[1]:
+    if count is None or count <= receipt[1]:
         return result
     local = _art_models(local_models, receipt[1])
     listed = _art_models(listing_models.get(i, ()), count)

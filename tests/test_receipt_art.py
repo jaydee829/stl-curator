@@ -38,3 +38,13 @@ def test_keep_listing_conflicts_and_qualifiers() -> None:
     ) == {"status": "review", "candidates": [1, 2]}
     assert review_set_receipt(library, "A", "Huts (Set of 3)", [], {})["status"] == "review"
     assert review_set_receipt(library, "A", "Huts", [], {})["candidates"] == []
+
+
+def test_uncounted_listing_blocks_subset() -> None:
+    library = {
+        1: {"title": "Huts (Set of 3)", "creator": "A"},
+        2: {"title": "Huts", "creator": "A"},
+    }
+    assert review_set_receipt(
+        library, "A", "Huts (Set of 2)", ["x", "y"], {1: ["x", "y", "z"]}
+    ) == {"status": "review", "candidates": [1, 2]}
