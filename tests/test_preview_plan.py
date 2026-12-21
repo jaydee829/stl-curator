@@ -204,3 +204,26 @@ def test_unsplit_files_and_unobstructed_assemblies(
     (tmp_path / f"{title}.md").write_text(f"# {title}")
     report = plan(tmp_path, {assembly: (title, 10), other: (title, 5000)})
     assert report["suggestions"][0]["source"] == assembly
+
+
+@pytest.mark.parametrize(
+    ("title", "primary", "misleading"),
+    [
+        ("Ice Tyrant", "whole.stl", "Ice Tyrant Antlers.chitubox"),
+        ("Lava Dragon", "body.stl", "wing-open-full.stl"),
+        ("Blue Dragon", "Blue Dragon.stl", "Blue Dragon print plate.lys"),
+        ("Wing", "Wing.stl", "body.stl"),
+    ],
+)
+def test_subject_beats_parts_and_print_layouts(
+    tmp_path: Path, title: str, primary: str, misleading: str
+) -> None:
+    (tmp_path / f"{title}.md").write_text(f"# {title}")
+    result = plan(tmp_path, {primary: (title, 50), misleading: (title, 500)})
+    assert result["suggestions"][0]["source"] == primary
+
+
+def test_print_plate_alone_does_not_supply_a_portrait(tmp_path: Path) -> None:
+    (tmp_path / "Druid.md").write_text("# Druid")
+    result = plan(tmp_path, {"Druid print plate.lys": ("Druid", 432)})
+    assert result["unresolved"] == ["Druid"]
