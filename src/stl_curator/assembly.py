@@ -90,7 +90,7 @@ def assemblies(folder: Path) -> dict[str, list[Path]]:
             raise ValueError("Expected ordinary STL files")
         tokens = _words(p.stem)
         words = set(tokens)
-        if words & _SKIP or tokens[:2] == ["no", "base"]:
+        if words & _SKIP or re.search(r"\b(?:no ?base|without base|baseless)\b", " ".join(tokens)):
             continue
         if not words & (_ROLES | {"closed"}) or words & {"whole", "assembled", "complete"}:
             return {}
