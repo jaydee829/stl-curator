@@ -59,3 +59,7 @@ and retains conflicting credits. Paired Adventuring and Storytelling files withi
 one model can point to different releases. Compare each pose to the release artwork
 and roster before linking. File size, dates and subscriptions alone cannot establish
 authorship. Record confirmed evidence privately and replay it with the vault.
+
+## Workspace maintenance
+
+Use the [cleanup audit](docs/cleanup.md) to check worktrees, merged branch tips and private pilot copies before retiring a development workspace.
