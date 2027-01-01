@@ -106,3 +106,5 @@ This file tracks work history and ticket references.
 - 2026-12-21 · [#32](https://github.com/jaydee829/stl-curator/pull/32) · Prefer the subject over antlers or wings, and exclude explicit print layouts from fallback portraits.
 
 - 2026-12-21 — [#6](https://github.com/jaydee829/stl-curator/issues/6) — Protected late edits and size overrides. Added [reviewed catalog history](../catalog-history.md) for legacy identities, splits and joins across private editions.
+
+- 2027-01-01 — [#40](https://github.com/jaydee829/stl-curator/issues/40) — Preserve the cleanup audit report when a retained file replaces a candidate directory; conflicting descendants remain nonmatches.

@@ -60,7 +60,7 @@ def compare_copy(copy: Path, retained: Path) -> dict:
             else:
                 try:
                     _ordinary_chain(target)
-                except ValueError:
+                except (ValueError, NotADirectoryError):
                     blocked.append(name)
                     continue
                 if not target.is_file():
