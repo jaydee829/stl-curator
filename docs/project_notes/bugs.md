@@ -57,3 +57,7 @@ Example:
 - 2026-12-21 — A multipart comparison showed a supported base. Rank the assembly, body and head before isolated accessories and test full models labeled with or without a base.
 
 - 2026-12-21 — [#6](https://github.com/jaydee829/stl-curator/issues/6) — Preserve late item, set and review edits with exclusive publication and recoverable originals. Prefer manual sizes over new inference.
+
+### 2027-01-01 — Pilot comparison with a retained file in place of an ancestor directory
+
+- [#40](https://github.com/jaydee829/stl-curator/issues/40) — Treat a retained ancestor type conflict as nonmatching evidence instead of aborting the audit on `NotADirectoryError`. A temporary-folder regression checks the report continues and bytes stay unchanged.

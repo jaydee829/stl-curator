@@ -73,3 +73,25 @@ def test_git_report_includes_ignored_private_files(tmp_path: Path) -> None:
     assert "!! vault/" in tree["status"]
     assert "?? .gitignore" in tree["status"]
     assert not report["stashes"]
+
+
+def test_retained_file_ancestor_does_not_abort_pilot_comparison(tmp_path: Path) -> None:
+    copy, retained = tmp_path / "copy", tmp_path / "retained"
+    copy.mkdir()
+    retained.mkdir()
+    (copy / "Model.md").write_bytes(b"same")
+    (retained / "Model.md").write_bytes(b"same")
+    (copy / "nested").mkdir()
+    feedback = copy / "nested" / "Feedback.md"
+    feedback.write_bytes(b"unique feedback")
+    parent = retained / "nested"
+    parent.write_bytes(b"not a directory")
+
+    report = compare_copy(copy, retained)
+
+    assert report["matched"] == 1
+    assert not report["different"]
+    assert sorted(report["missing"] + report["blocked"]) == ["nested/Feedback.md"]
+    assert feedback.read_bytes() == b"unique feedback"
+    assert parent.read_bytes() == b"not a directory"
+    assert (copy / "Model.md").read_bytes() == (retained / "Model.md").read_bytes() == b"same"
