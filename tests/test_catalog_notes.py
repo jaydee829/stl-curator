@@ -1,4 +1,6 @@
+import hashlib
 import json
+from codecs import BOM_UTF8
 from pathlib import Path
 
 import frontmatter
@@ -203,6 +205,43 @@ def test_rerun_preserves_manual_content_tags_links_and_stable_paths(tmp_path):
     assert snapshot == {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in files}
 
 
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_bom_note_refreshes_generated_fields_and_preserves_bytes(
+    tmp_path: Path, newline: str
+) -> None:
+    initial = CatalogItem("chair", "Chair", (CatalogFile("chair.stl", "stl"),))
+    updated = CatalogItem("chair", "Tall Chair", (CatalogFile("chair.lys", "lys"),))
+    write_catalog(tmp_path, items=[initial], named_items=True)
+    path = tmp_path / "catalog/items/Chair.md"
+    annotation = "My handwritten note. [[Workshop]]"
+    original = path.read_text(encoding="utf-8") + "\n" + annotation + "\n"
+    path.write_bytes(BOM_UTF8 + original.replace("\n", newline).encode("utf-8"))
+    manifest = tmp_path / "catalog/manifests/item-chair.json"
+
+    write_catalog(tmp_path, items=[updated], named_items=True)
+    contents = path.read_bytes()
+    assert contents.startswith(BOM_UTF8)
+    assert contents.endswith((newline + annotation + newline).encode("utf-8"))
+    assert contents.count(b"\n") == contents.count(newline.encode())
+    note_text = contents.decode("utf-8-sig").replace("\r\n", "\n")
+    note = frontmatter.loads(note_text)
+    assert note["title"] == "Tall Chair"
+    assert note["tags"] == ["format/lys"]
+    assert "# Tall Chair" in note.content
+    assert list(path.parent.glob("*.md")) == [path]
+    detail = json.loads(manifest.read_bytes())
+    block = note.content.split("<!-- catalog:generated -->", 1)[1].split(
+        "<!-- /catalog:generated -->", 1
+    )[0]
+    block = "<!-- catalog:generated -->" + block + "<!-- /catalog:generated -->"
+    assert detail["generated"]["metadata"] == note.metadata
+    assert detail["generated"]["block_sha256"] == hashlib.sha256(block.encode()).hexdigest()
+    assert detail["note_path"] == "catalog/items/Chair.md"
+    snapshot = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in (path, manifest)}
+    assert write_catalog(tmp_path, items=[updated], named_items=True) == []
+    assert snapshot == {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in snapshot}
+
+
 def test_edits_inside_summary_are_not_overwritten(tmp_path):
     write_catalog(tmp_path, items=[CatalogItem("chair", "Chair", ())])
     path = tmp_path / "catalog/items/chair.md"
@@ -329,12 +368,20 @@ def test_readable_names_are_safe_and_do_not_take_over_other_notes(tmp_path: Path
     assert write_catalog(tmp_path, items=reversed(items), named_items=True) == []
 
 
-def test_damaged_identity_keeps_edited_file_in_place(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "damaged",
+    [
+        b"Personal edit without frontmatter",
+        BOM_UTF8 + b"Personal edit without frontmatter",
+        BOM_UTF8 + b"---\nid: chair\nkind: item\nUnclosed frontmatter",
+    ],
+)
+def test_damaged_identity_keeps_edited_file_in_place(tmp_path: Path, damaged: bytes) -> None:
     item = CatalogItem("chair", "Chair", ())
     write_catalog(tmp_path, items=[item], named_items=True)
     note = tmp_path / "catalog/items/Chair.md"
-    note.write_text("Personal edit without frontmatter")
+    note.write_bytes(damaged)
     with pytest.raises(ValueError, match="identity"):
         write_catalog(tmp_path, items=[item], named_items=True)
     assert list(note.parent.glob("*.md")) == [note]
-    assert note.read_text() == "Personal edit without frontmatter"
+    assert note.read_bytes() == damaged

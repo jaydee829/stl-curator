@@ -346,7 +346,8 @@ def _merge_note(
     # Keep unrelated prose bytes and existing YAML formatting when fields do not change.
     text = original.decode("utf-8")
     newline = "\r\n" if "\r\n" in text else "\n"
-    normalized = text.replace("\r\n", "\n")
+    bom = "\ufeff" if text.startswith("\ufeff") else ""
+    normalized = text.removeprefix(bom).replace("\r\n", "\n")
     header = _YAML.match(normalized)
     if header is None:
         return text
@@ -369,7 +370,7 @@ def _merge_note(
     else:
         generated["manual_block"] = True
     result = (header[0] if new_meta == current else _yaml(new_meta)) + body
-    return text if result == normalized else result.replace("\n", newline)
+    return text if result == normalized else bom + result.replace("\n", newline)
 
 
 def _check_output_path(path: Path, root: Path) -> None:
