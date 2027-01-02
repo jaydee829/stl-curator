@@ -61,3 +61,7 @@ Example:
 ### 2027-01-01 — Pilot comparison with a retained file in place of an ancestor directory
 
 - [#40](https://github.com/jaydee829/stl-curator/issues/40) — Treat a retained ancestor type conflict as nonmatching evidence instead of aborting the audit on `NotADirectoryError`. A temporary-folder regression checks the report continues and bytes stay unchanged.
+
+### 2027-01-02 — BOM-prefixed managed notes skip regeneration
+
+- [#43](https://github.com/jaydee829/stl-curator/issues/43) — Ignore the UTF-8 BOM when parsing frontmatter but preserve it on publication. Regressions check note/manifest consistency, manual annotations, unchanged reruns, and LF/CRLF preservation.

@@ -108,3 +108,5 @@ This file tracks work history and ticket references.
 - 2026-12-21 — [#6](https://github.com/jaydee829/stl-curator/issues/6) — Protected late edits and size overrides. Added [reviewed catalog history](../catalog-history.md) for legacy identities, splits and joins across private editions.
 
 - 2027-01-01 — [#40](https://github.com/jaydee829/stl-curator/issues/40) — Preserve the cleanup audit report when a retained file replaces a candidate directory; conflicting descendants remain nonmatches.
+
+- 2027-01-02 — [#43](https://github.com/jaydee829/stl-curator/issues/43) — Refresh BOM-prefixed managed notes without discarding the BOM or manual content; malformed identities remain protected.
